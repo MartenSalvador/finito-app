@@ -538,6 +538,42 @@ export function useTradeLifecycle({
     [setTrades]
   );
 
+  const cancelTrade = useCallback(
+    async (tradeId) => {
+      const trade = trades.find((item) => item.id === tradeId);
+      const senderId = trade?.sender?.id || trade?.senderId;
+      if (
+        !trade ||
+        senderId !== currentUser?.id ||
+        (trade.status || 'pending') !== 'pending'
+      ) {
+        return;
+      }
+
+      const cancelledAt = Date.now();
+      if (isFirestoreDocId(tradeId)) {
+        try {
+          await updateDoc(doc(db, 'trades', tradeId), {
+            status: 'cancelled',
+            cancelledAt,
+          });
+        } catch (error) {
+          console.error('Error cancelando propuesta de intercambio en Firestore:', error);
+          throw error;
+        }
+      }
+
+      setTrades((prev) =>
+        prev.map((item) =>
+          item.id === tradeId
+            ? { ...item, status: 'cancelled', cancelledAt }
+            : item
+        )
+      );
+    },
+    [currentUser?.id, setTrades, trades]
+  );
+
   const openChatFromTrade = useCallback(
     (trade) => {
       const matchedProposal = proposals.find(
@@ -699,6 +735,7 @@ export function useTradeLifecycle({
     createTradeProposal,
     acceptTrade,
     rejectTrade,
+    cancelTrade,
     openChatFromTrade,
     completeTrade,
   };

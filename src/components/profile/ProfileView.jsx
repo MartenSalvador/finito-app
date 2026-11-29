@@ -165,7 +165,6 @@ export default function ProfileView({
       </div>
 
       <ProfileAccountSection
-        currentUser={currentUser}
         onDeleteAccount={onDeleteAccount}
         onSendFeedback={onSendFeedback}
         t={t}

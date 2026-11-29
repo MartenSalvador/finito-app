@@ -45,4 +45,21 @@ describe('UserTradePuzzlesGrid', () => {
 
     expect(onDeletePuzzle).not.toHaveBeenCalled();
   });
+
+  it('translates an existing Spanish puzzle condition', () => {
+    render(
+      <UserTradePuzzlesGrid
+        puzzles={[
+          {
+            id: 'puzzle-1',
+            title: 'Puzzle completo',
+            status: 'Completo (1000/1000)',
+          },
+        ]}
+        t={{ statusComplete: 'Complete (no missing pieces)' }}
+      />
+    );
+
+    expect(screen.getByText('Complete (no missing pieces)')).toBeTruthy();
+  });
 });

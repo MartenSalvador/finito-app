@@ -10,7 +10,6 @@ import {
   X,
 } from 'lucide-react';
 import PuzzleDetailModal from '../components/PuzzleDetailModal';
-import { INITIAL_USERS } from '../data/mockUsers';
 
 const FORTY_EIGHT_HOURS_MS = 48 * 60 * 60 * 1000;
 
@@ -78,6 +77,11 @@ function getStatusBadge(status, t) {
         label: t?.rejectedProposal || 'Rechazada',
         className: 'bg-[#F5F3FF] text-[#6B7280] border border-[#E5E0F5]',
       };
+    case 'cancelled':
+      return {
+        label: t?.cancelledProposal || 'Cancelada',
+        className: 'bg-[#F5F3FF] text-[#6B7280] border border-[#E5E0F5]',
+      };
     case 'expired':
       return {
         label: t?.expiredProposal || 'Vencida (48h)',
@@ -120,12 +124,13 @@ export default function TradeRequestsView({
   incomingTrades = [],
   trades = null,
   puzzles = [],
-  users = INITIAL_USERS,
+  users = [],
   currentUser,
   favorites,
   toggleFavorite,
   onAcceptTrade,
   onRejectTrade,
+  onCancelTrade,
   onOpenChat,
   onOpenUserProfile,
   t,
@@ -133,6 +138,8 @@ export default function TradeRequestsView({
   const [selectedPuzzleDetail, setSelectedPuzzleDetail] = useState(null);
   const [activeTab, setActiveTab] = useState('incoming'); // 'incoming' | 'outgoing'
   const [now, setNow] = useState(() => Date.now());
+  const [cancellingTradeId, setCancellingTradeId] = useState(null);
+  const [cancelErrorTradeId, setCancelErrorTradeId] = useState(null);
 
   useEffect(() => {
     const interval = setInterval(() => {
@@ -193,6 +200,42 @@ export default function TradeRequestsView({
     setSelectedPuzzleDetail(null);
     onOpenUserProfile(userId);
   };
+
+  const handleCancelTrade = async (tradeId) => {
+    if (typeof onCancelTrade !== 'function') return;
+
+    setCancelErrorTradeId(null);
+    setCancellingTradeId(tradeId);
+    try {
+      await onCancelTrade(tradeId);
+    } catch {
+      setCancelErrorTradeId(tradeId);
+    } finally {
+      setCancellingTradeId(null);
+    }
+  };
+
+  const renderCancelControl = (trade) => (
+    <div className="space-y-1">
+      <button
+        type="button"
+        disabled={cancellingTradeId === trade.id}
+        onClick={() => handleCancelTrade(trade.id)}
+        className="bg-white hover:bg-[#F5F3FF] disabled:opacity-60 text-[#18181B] border border-[#E5E0F5] font-bold px-3.5 py-2 rounded-full transition-all duration-200 active:scale-95 text-xs flex items-center gap-1.5"
+      >
+        <X className="w-4 h-4 text-[#5B3DF5]" />
+        {cancellingTradeId === trade.id
+          ? t?.cancellingProposal || 'Cancelando...'
+          : t?.cancelProposal || 'Cancelar propuesta'}
+      </button>
+      {cancelErrorTradeId === trade.id && (
+        <p role="alert" className="text-[11px] text-[#B42318] text-right">
+          {t?.cancelProposalError ||
+            'No se pudo cancelar la propuesta. Intentá nuevamente.'}
+        </p>
+      )}
+    </div>
+  );
 
   const renderTradeCard = (trade, mode) => {
     const isIncoming = mode === 'incoming';
@@ -260,6 +303,11 @@ export default function TradeRequestsView({
               >
                 <X className="w-4 h-4 text-[#5B3DF5]" /> {t?.rejectTrade || 'Rechazar'}
               </button>
+            </div>
+          )}
+          {!isIncoming && effectiveStatus === 'pending' && onCancelTrade && (
+            <div className="flex justify-end">
+              {renderCancelControl(trade)}
             </div>
           )}
         </div>
@@ -443,14 +491,22 @@ export default function TradeRequestsView({
             )}
           </div>
         ) : !isIncoming && effectiveStatus === 'pending' ? (
-          <p className="text-[11px] text-[#6B7280] text-center pt-0.5">
-            {t?.waitingResponse48h || 'Esperando respuesta dentro de las 48 horas.'}
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+            <p className="text-[11px] text-[#6B7280]">
+              {t?.waitingResponse48h || 'Esperando respuesta dentro de las 48 horas.'}
+            </p>
+            {onCancelTrade && renderCancelControl(trade)}
+          </div>
         ) : (effectiveStatus === 'expired' || effectiveStatus === 'rejected') ? (
           <p className="text-[11px] text-[#6B7280] text-center pt-0.5">
             {effectiveStatus === 'expired'
               ? t?.expiredNotice || 'Pasaron 48 horas sin respuesta y la propuesta quedó vencida.'
               : t?.rejectedNotice || 'Esta propuesta fue rechazada.'}
+          </p>
+        ) : effectiveStatus === 'cancelled' ? (
+          <p className="text-[11px] text-[#6B7280] text-center pt-0.5">
+            {t?.cancelledProposalNotice ||
+              'Cancelaste esta propuesta; el puzzle vuelve a estar disponible para otro intercambio.'}
           </p>
         ) : null}
       </div>

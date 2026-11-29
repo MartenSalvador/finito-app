@@ -8,6 +8,7 @@ import {
   X,
   Loader2,
 } from 'lucide-react';
+import InstagramStoryShareButton from '../InstagramStoryShareButton';
 
 export default function CompletedGallerySection({
   userId,
@@ -87,7 +88,13 @@ export default function CompletedGallerySection({
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (isSaving || !form.title.trim() || !form.image.trim() || !onAddCompletedPuzzle) return;
+    if (isSaving || !form.title.trim() || !onAddCompletedPuzzle) return;
+    if (!form.imageFile) {
+      setSubmitError(
+        t?.completedPhotoRequired || 'Subí una foto del rompecabezas terminado.'
+      );
+      return;
+    }
 
     setIsSaving(true);
     setSubmitError('');
@@ -97,7 +104,7 @@ export default function CompletedGallerySection({
         userId,
         title: form.title.trim(),
         pieces: form.pieces ? Number(form.pieces) : undefined,
-        image: form.imageFile ? '' : form.image.trim(),
+        image: '',
         imageFile: form.imageFile,
         note: form.note.trim(),
         completedAt: new Date().toLocaleDateString(),
@@ -162,20 +169,6 @@ export default function CompletedGallerySection({
           </div>
 
           <div className="flex flex-col sm:flex-row gap-2">
-            <input
-              type="text"
-              required
-              value={form.image}
-              onChange={(e) =>
-                setForm((prev) => ({
-                  ...prev,
-                  image: e.target.value,
-                  imageFile: null,
-                }))
-              }
-              placeholder={t?.completedPhotoUrlPlaceholder || 'URL de la foto https://...'}
-              className="flex-1 bg-white border border-[#E5E0F5] rounded-2xl px-3 py-2 text-xs text-[#18181B] placeholder-[#6B7280]/75 focus:outline-none focus:border-[#5B3DF5] transition-colors"
-            />
             <label className="cursor-pointer bg-white hover:bg-[#EBE7FF] border border-[#E5E0F5] text-[#18181B] px-3 py-2 rounded-2xl text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 transition-all duration-200 active:scale-95">
               <Upload className="w-3.5 h-3.5 text-[#5B3DF5]" />
               <span>{t?.completedUploadFile || 'O subir imagen'}</span>
@@ -183,7 +176,8 @@ export default function CompletedGallerySection({
                 type="file"
                 accept="image/*"
                 onChange={handleFileUpload}
-                className="hidden"
+                aria-label={t?.completedUploadFile || 'Subir imagen'}
+                className="sr-only"
               />
             </label>
           </div>
@@ -200,7 +194,13 @@ export default function CompletedGallerySection({
               </span>
               <button
                 type="button"
-                onClick={() => setForm((prev) => ({ ...prev, image: '' }))}
+                onClick={() =>
+                  setForm((prev) => ({
+                    ...prev,
+                    image: '',
+                    imageFile: null,
+                  }))
+                }
                 aria-label={t?.removeImageBtn || 'Quitar imagen'}
                 className="p-1 rounded-full text-[#6B7280] hover:text-[#18181B] hover:bg-[#F5F3FF] transition-colors shrink-0"
               >
@@ -296,6 +296,16 @@ export default function CompletedGallerySection({
                           <Share2 className="w-3.5 h-3.5" />
                         )}
                       </button>
+                      <InstagramStoryShareButton
+                          imageUrl={imgSrc}
+                          title={item.title}
+                          text={t?.shareCompletedText?.replace(
+                            '{title}',
+                            item.title || 'Puzzle'
+                          )}
+                          t={t}
+                          compact
+                      />
 
                       {onDeleteCompletedPuzzle && (
                         <button

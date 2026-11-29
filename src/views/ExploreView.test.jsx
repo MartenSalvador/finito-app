@@ -36,4 +36,44 @@ describe('ExploreView', () => {
       'current-avatar.jpg'
     );
   });
+
+  it('hides puzzles whose owner profile does not exist', () => {
+    render(
+      <ExploreView
+        puzzles={[
+          {
+            id: 'orphan-puzzle',
+            userId: 'missing-user',
+            userName: 'Usuario inexistente',
+            title: 'Puzzle de prueba',
+            pieces: 500,
+            status: 'Completo (500/500)',
+          },
+        ]}
+      />
+    );
+
+    expect(screen.queryByText('Puzzle de prueba')).toBeNull();
+  });
+
+  it('translates persisted puzzle conditions into the selected language', () => {
+    render(
+      <ExploreView
+        puzzles={[
+          {
+            id: 'puzzle-1',
+            userId: 'user-b',
+            userName: 'Beto',
+            title: 'Puzzle completo',
+            pieces: 500,
+            status: 'Completo (500/500)',
+          },
+        ]}
+        users={[{ id: 'user-b', name: 'Beto' }]}
+        t={{ statusComplete: 'Complete (no missing pieces)' }}
+      />
+    );
+
+    expect(screen.getByText('Complete (no missing pieces)')).toBeTruthy();
+  });
 });

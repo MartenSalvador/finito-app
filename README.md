@@ -56,6 +56,9 @@ Las reglas de Firestore y Storage estan en `firestore.rules` y `storage.rules`.
 La coleccion `users` guarda datos privados; `publicProfiles` solo contiene los
 campos publicos necesarios para mostrar perfiles. Las cuentas existentes se
 sincronizan a `publicProfiles` cuando su titular vuelve a iniciar sesion.
+Los mensajes del formulario de sugerencias se guardan en la coleccion privada
+`feedback`; revisalos en Firebase Console > Firestore Database > Data. Cada
+mensaje queda vinculado a su cuenta y se borra al eliminarla.
 
 Para ejecutar las pruebas de reglas en los emuladores (no toca el proyecto remoto):
 
@@ -81,5 +84,5 @@ firebase deploy --only firestore:rules,storage --project <project-id>
 - `src/components`: componentes compartidos y modales.
 - `src/hooks`: autenticacion, moderacion y ciclo de intercambios.
 - `src/utils`: funciones reutilizables y operaciones de cuenta.
-- `src/data`: datos mock usados como respaldo.
+- `src/data`: catalogo estatico de medallas.
 - `src/firebase`: inicializacion de Firebase.

@@ -9,6 +9,7 @@ import {
   Share2,
   Trash2,
 } from 'lucide-react';
+import InstagramStoryShareButton from '../InstagramStoryShareButton';
 
 export default function ProfilePublicationsSection({
   myPuzzles = [],
@@ -95,6 +96,16 @@ export default function ProfilePublicationsSection({
             myPuzzles.map((p) => {
               const currentImg = (p.images && p.images[0]) || p.image;
               const isCopied = copiedId === p.id;
+              const piecesText = p.pieces
+                ? ` (${p.pieces} ${t?.pieces || 'piezas'})`
+                : '';
+              const titleText = p.title || 'Puzzle';
+              const storyText =
+                t?.sharePuzzleText?.replace(
+                  '{title}',
+                  `${titleText}${piecesText}`
+                ) ||
+                `¡Mirá este puzzle disponible para intercambio en Finito: ${titleText}${piecesText}!`;
 
               return (
                 <div
@@ -127,6 +138,13 @@ export default function ProfilePublicationsSection({
                     className="flex items-center gap-1.5 shrink-0"
                     onClick={(e) => e.stopPropagation()}
                   >
+                    <InstagramStoryShareButton
+                      imageUrl={currentImg}
+                      title={p.title}
+                      text={storyText}
+                      t={t}
+                      compact
+                    />
                     <button
                       type="button"
                       onClick={(e) => handleShare(e, p)}

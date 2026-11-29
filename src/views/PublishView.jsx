@@ -8,8 +8,6 @@ const MAX_PHOTOS = 3;
 
 function createEmptyPhotoSlot() {
   return {
-    mode: 'file', // 'file' | 'url'
-    url: '',
     file: null,
     previewUrl: '',
   };
@@ -40,13 +38,6 @@ export default function PublishView({ currentUser, addPuzzle, t }) {
     }
   };
 
-  const handlePhotoUrlChange = (index, value) => {
-    setPublishError('');
-    setPhotoSlots((prev) =>
-      prev.map((slot, i) => (i === index ? { ...slot, url: value } : slot))
-    );
-  };
-
   const handlePhotoFileChange = (index, file) => {
     setPublishError('');
     if (!file) return;
@@ -62,22 +53,6 @@ export default function PublishView({ currentUser, addPuzzle, t }) {
           ...slot,
           file,
           previewUrl: objectUrl,
-        };
-      })
-    );
-  };
-
-  const handleToggleSlotMode = (index, nextMode) => {
-    setPublishError('');
-    setPhotoSlots((prev) =>
-      prev.map((slot, i) => {
-        if (i !== index) return slot;
-        if (slot.previewUrl) {
-          URL.revokeObjectURL(slot.previewUrl);
-        }
-        return {
-          ...createEmptyPhotoSlot(),
-          mode: nextMode,
         };
       })
     );
@@ -100,11 +75,9 @@ export default function PublishView({ currentUser, addPuzzle, t }) {
     for (let i = 0; i < photoSlots.length; i += 1) {
       const slot = photoSlots[i];
 
-      if (slot.mode === 'file' && slot.file) {
+      if (slot.file) {
         const downloadUrl = await uploadImageFile(slot.file, 'puzzles');
         urls.push(downloadUrl);
-      } else if (slot.mode === 'url' && slot.url.trim()) {
-        urls.push(slot.url.trim());
       }
     }
 
@@ -117,9 +90,7 @@ export default function PublishView({ currentUser, addPuzzle, t }) {
 
     const trimmedTitle = newTitle.trim();
     const firstSlot = photoSlots[0];
-    const hasFirstPhoto =
-      (firstSlot?.mode === 'file' && Boolean(firstSlot?.file)) ||
-      (firstSlot?.mode === 'url' && Boolean(firstSlot?.url?.trim()));
+    const hasFirstPhoto = Boolean(firstSlot?.file);
 
     if (!trimmedTitle || !hasFirstPhoto) {
       setPublishError(
@@ -264,33 +235,6 @@ export default function PublishView({ currentUser, addPuzzle, t }) {
               className="bg-[#F5F3FF]/60 border border-[#E5E0F5] rounded-2xl p-3 space-y-2 animate-slide-step"
             >
               <div className="flex items-center justify-between gap-2">
-                <div className="inline-flex bg-white p-0.5 rounded-full border border-[#E5E0F5] text-[11px] font-bold">
-                  <button
-                    type="button"
-                    disabled={isPublishing}
-                    onClick={() => handleToggleSlotMode(index, 'file')}
-                    className={`px-2.5 py-1 rounded-full transition-colors ${
-                      slot.mode === 'file'
-                        ? 'bg-[#5B3DF5] text-white'
-                        : 'text-[#6B7280] hover:text-[#18181B]'
-                    }`}
-                  >
-                    {t?.uploadFileLabel || 'Archivo'}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={isPublishing}
-                    onClick={() => handleToggleSlotMode(index, 'url')}
-                    className={`px-2.5 py-1 rounded-full transition-colors ${
-                      slot.mode === 'url'
-                        ? 'bg-[#5B3DF5] text-white'
-                        : 'text-[#6B7280] hover:text-[#18181B]'
-                    }`}
-                  >
-                    URL
-                  </button>
-                </div>
-
                 {photoSlots.length > 1 && (
                   <button
                     type="button"
@@ -304,42 +248,27 @@ export default function PublishView({ currentUser, addPuzzle, t }) {
                 )}
               </div>
 
-              {slot.mode === 'file' ? (
-                <label className="flex items-center gap-2.5 bg-white hover:bg-[#F5F3FF] border border-dashed border-[#E5E0F5] hover:border-[#5B3DF5] rounded-xl px-3 py-2.5 text-xs font-bold text-[#6B7280] hover:text-[#5B3DF5] cursor-pointer transition-colors">
-                  <Upload className="w-4 h-4 shrink-0 text-[#5B3DF5]" />
-                  <span className="truncate">
-                    {slot.file?.name ||
-                      (index === 0
-                        ? t.mainPhotoPlaceholder || 'Elegí la foto principal'
-                        : t.additionalPhotoPlaceholder?.(index + 1) || `Elegí foto ${index + 1}`)}
-                  </span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    disabled={isPublishing}
-                    onChange={(e) => handlePhotoFileChange(index, e.target.files?.[0])}
-                    className="sr-only"
-                  />
-                </label>
-              ) : (
+              <label className="flex items-center gap-2.5 bg-white hover:bg-[#F5F3FF] border border-dashed border-[#E5E0F5] hover:border-[#5B3DF5] rounded-xl px-3 py-2.5 text-xs font-bold text-[#6B7280] hover:text-[#5B3DF5] cursor-pointer transition-colors">
+                <Upload className="w-4 h-4 shrink-0 text-[#5B3DF5]" />
+                <span className="truncate">
+                  {slot.file?.name ||
+                    (index === 0
+                      ? t.mainPhotoPlaceholder || 'Elegí la foto principal'
+                      : t.additionalPhotoPlaceholder?.(index + 1) || `Elegí foto ${index + 1}`)}
+                </span>
                 <input
-                  type="url"
+                  type="file"
+                  accept="image/*"
                   disabled={isPublishing}
-                  placeholder={
-                    index === 0
-                      ? t.mainPhotoPlaceholder
-                      : t.additionalPhotoPlaceholder(index + 1)
-                  }
-                  value={slot.url}
-                  onChange={(e) => handlePhotoUrlChange(index, e.target.value)}
-                  className="w-full bg-white border border-[#E5E0F5] rounded-xl px-3.5 py-2 text-sm text-[#18181B] placeholder-[#6B7280]/75 focus:outline-none focus:border-[#5B3DF5] transition-all duration-200 disabled:opacity-60"
+                  onChange={(e) => handlePhotoFileChange(index, e.target.files?.[0])}
+                  className="sr-only"
                 />
-              )}
+              </label>
 
-              {(slot.previewUrl || (slot.mode === 'url' && slot.url.trim())) && (
+              {slot.previewUrl && (
                 <div className="pt-1">
                   <img
-                    src={slot.previewUrl || slot.url.trim()}
+                    src={slot.previewUrl}
                     alt={`Vista previa ${index + 1}`}
                     className="w-full h-32 object-cover rounded-xl border border-[#E5E0F5]"
                   />

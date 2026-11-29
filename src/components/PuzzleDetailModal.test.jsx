@@ -23,4 +23,26 @@ describe('PuzzleDetailModal profile context', () => {
     expect(screen.getByAltText('Ana').getAttribute('src')).toBe('ana-profile.jpg');
     expect(screen.queryByTitle('Favorito')).toBeNull();
   });
+
+  it('translates the stored Spanish puzzle condition', () => {
+    render(
+      <PuzzleDetailModal
+        puzzle={{
+          id: 'puzzle-1',
+          userId: 'user-b',
+          title: 'Puzzle completo',
+          status: 'Completo (100% garantizado)',
+        }}
+        currentUser={{ id: 'user-a', name: 'Ana' }}
+        users={[{ id: 'user-b', name: 'Beto' }]}
+        t={{ statusComplete: 'Complete (no missing pieces)' }}
+        onClose={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText('Complete (no missing pieces)')).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: 'Historia de Instagram' })
+    ).toBeTruthy();
+  });
 });

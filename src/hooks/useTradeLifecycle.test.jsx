@@ -148,4 +148,64 @@ describe('useTradeLifecycle completed exchanges', () => {
     });
     unmount();
   });
+
+  it('cancels the current user’s pending proposal and persists the release state', async () => {
+    const pendingTrade = {
+      id: 'tradeDocId1234567890',
+      senderId: 'user-a',
+      receiverId: 'user-b',
+      status: 'pending',
+      offeredPuzzleId: 'offered-puzzle',
+    };
+    const props = createHookProps({ trades: [pendingTrade] });
+    const { result, unmount } = renderHook(() => useTradeLifecycle(props));
+
+    await act(async () => {
+      await result.current.cancelTrade(pendingTrade.id);
+    });
+
+    expect(updateDocMock).toHaveBeenCalledWith(
+      { collection: 'trades', id: pendingTrade.id },
+      expect.objectContaining({
+        status: 'cancelled',
+        cancelledAt: expect.any(Number),
+      })
+    );
+    const setTradesCalls = props.setTrades.mock.calls;
+    const updateTrades = setTradesCalls[setTradesCalls.length - 1][0];
+    expect(updateTrades([pendingTrade])[0].status).toBe('cancelled');
+    unmount();
+  });
+
+  it('does not cancel another user’s or an accepted proposal', async () => {
+    const pendingTrade = {
+      id: 'tradeDocId1234567890',
+      senderId: 'user-a',
+      receiverId: 'user-b',
+      status: 'pending',
+    };
+    const props = createHookProps({
+      currentUser: { id: 'user-b', name: 'Beto' },
+      trades: [pendingTrade],
+    });
+    const { result, rerender, unmount } = renderHook(
+      ({ hookProps }) => useTradeLifecycle(hookProps),
+      { initialProps: { hookProps: props } }
+    );
+
+    await act(async () => {
+      await result.current.cancelTrade(pendingTrade.id);
+    });
+    expect(updateDocMock).not.toHaveBeenCalled();
+
+    const acceptedProps = createHookProps({
+      trades: [{ ...pendingTrade, status: 'accepted' }],
+    });
+    rerender({ hookProps: acceptedProps });
+    await act(async () => {
+      await result.current.cancelTrade(pendingTrade.id);
+    });
+    expect(updateDocMock).not.toHaveBeenCalled();
+    unmount();
+  });
 });

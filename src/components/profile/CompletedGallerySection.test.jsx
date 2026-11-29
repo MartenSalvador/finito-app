@@ -1,7 +1,29 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import CompletedGallerySection from './CompletedGallerySection';
 import UserTradePuzzlesGrid from '../UserTradePuzzlesGrid';
+
+const createObjectURLDescriptor = Object.getOwnPropertyDescriptor(
+  URL,
+  'createObjectURL'
+);
+const revokeObjectURLDescriptor = Object.getOwnPropertyDescriptor(
+  URL,
+  'revokeObjectURL'
+);
+
+afterEach(() => {
+  if (createObjectURLDescriptor) {
+    Object.defineProperty(URL, 'createObjectURL', createObjectURLDescriptor);
+  } else {
+    delete URL.createObjectURL;
+  }
+  if (revokeObjectURLDescriptor) {
+    Object.defineProperty(URL, 'revokeObjectURL', revokeObjectURLDescriptor);
+  } else {
+    delete URL.revokeObjectURL;
+  }
+});
 
 describe('CompletedGallerySection', () => {
   it('uses the same grid and image framing as the trade puzzle gallery', () => {
@@ -58,6 +80,9 @@ describe('CompletedGallerySection', () => {
 
     expect(screen.getByText('Puzzle terminado')).toBeTruthy();
     expect(screen.getByRole('img', { name: 'Puzzle terminado' })).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: 'Historia de Instagram' })
+    ).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Puzzles armados/i })).toBeNull();
   });
 
@@ -79,19 +104,29 @@ describe('CompletedGallerySection', () => {
       screen.getByPlaceholderText('Ej: Noche Estrellada 1000 piezas'),
       { target: { value: 'Noche Estrellada' } }
     );
-    fireEvent.change(screen.getByPlaceholderText('URL de la foto https://...'), {
-      target: { value: 'https://example.com/puzzle.jpg' },
+    const file = new File(['image'], 'puzzle.jpg', { type: 'image/jpeg' });
+    Object.defineProperty(URL, 'createObjectURL', {
+      configurable: true,
+      value: vi.fn(() => 'blob:completed-preview'),
+    });
+    Object.defineProperty(URL, 'revokeObjectURL', {
+      configurable: true,
+      value: vi.fn(),
+    });
+    fireEvent.change(screen.getByLabelText('Subir imagen'), {
+      target: { files: [file] },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Guardar en mi galería' }));
 
     expect((await screen.findByRole('alert')).textContent).toContain(
       'La imagen supera el límite de 5 MB.'
     );
+    expect(onAddCompletedPuzzle).toHaveBeenCalledWith(
+      expect.objectContaining({ image: '', imageFile: file })
+    );
     expect(
       screen.getByPlaceholderText('Ej: Noche Estrellada 1000 piezas').value
     ).toBe('Noche Estrellada');
-    expect(screen.getByPlaceholderText('URL de la foto https://...').value).toBe(
-      'https://example.com/puzzle.jpg'
-    );
+    expect(screen.queryByPlaceholderText(/URL de la foto/)).toBeNull();
   });
 });

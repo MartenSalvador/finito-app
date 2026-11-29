@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { X, MapPin, Star, RefreshCw, Puzzle, Eye, Award, ChevronDown } from 'lucide-react';
-import { INITIAL_USERS } from '../data/mockUsers';
+import { getTranslatedPuzzleStatus } from '../utils/puzzleStatus';
 
 const FALLBACK_IMG =
   'data:image/svg+xml;utf8,' +
@@ -10,7 +10,7 @@ const FALLBACK_IMG =
 
 export default function UserProfileModal({
   userId,
-  users = INITIAL_USERS,
+  users = [],
   puzzles = [],
   badgesCatalog = [],
   userBadges = {},
@@ -226,7 +226,8 @@ export default function UserProfileModal({
                         {item.title}
                       </p>
                       <p className="text-[11px] text-[#6B7280] font-medium">
-                        {item.pieces} {t?.pieces || 'piezas'} · {item.status || 'Disponible'}
+                        {item.pieces} {t?.pieces || 'piezas'} ·{' '}
+                        {getTranslatedPuzzleStatus(item.status || 'Disponible', t)}
                       </p>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">

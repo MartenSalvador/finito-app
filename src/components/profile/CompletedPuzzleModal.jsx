@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Check, Loader2, Share2, Trash2, X } from 'lucide-react';
+import InstagramStoryShareButton from '../InstagramStoryShareButton';
 
 export default function CompletedPuzzleModal({
   puzzle,
@@ -96,6 +97,16 @@ export default function CompletedPuzzleModal({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            <InstagramStoryShareButton
+              imageUrl={imgSrc}
+              title={puzzle.title}
+              text={t?.shareCompletedText?.replace(
+                '{title}',
+                puzzle.title || 'Puzzle'
+              )}
+              t={t}
+              compact
+            />
             <button
               type="button"
               disabled={isDeleting}

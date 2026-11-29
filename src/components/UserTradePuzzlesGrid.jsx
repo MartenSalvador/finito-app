@@ -1,4 +1,5 @@
 import { CheckCircle, RefreshCw, Trash2 } from 'lucide-react';
+import { getTranslatedPuzzleStatus } from '../utils/puzzleStatus';
 
 const FALLBACK_IMG =
   'data:image/svg+xml;utf8,' +
@@ -61,7 +62,7 @@ export default function UserTradePuzzlesGrid({
                 {puzzle.status && (
                   <p className="text-xs text-[#18181B] bg-[#F5F3FF] px-2.5 py-1.5 rounded-xl border border-[#E5E0F5] inline-flex items-center gap-1.5 font-semibold">
                     <CheckCircle className="w-3.5 h-3.5 text-[#5B3DF5] shrink-0" />
-                    <span>{puzzle.status}</span>
+                    <span>{getTranslatedPuzzleStatus(puzzle.status, t)}</span>
                   </p>
                 )}
                 {puzzle.description && (

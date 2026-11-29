@@ -1,13 +1,11 @@
 import { useState, useEffect, useMemo } from 'react';
 import { X, RefreshCw, AlertCircle, Send, ShieldCheck } from 'lucide-react';
-import { INITIAL_USERS } from '../data/mockUsers';
-
 export default function TradeModal({
   puzzle,
   currentUser,
   puzzles = [],
   trades = [],
-  users = INITIAL_USERS,
+  users = [],
   onClose,
   onPropose,
   t,

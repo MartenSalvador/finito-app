@@ -79,6 +79,9 @@ describe('PublishView image uploads', () => {
       />
     );
 
+    expect(container.querySelector('input[type="url"]')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'URL' })).toBeNull();
+
     fireEvent.change(screen.getByPlaceholderText('titlePlaceholder'), {
       target: { value: 'Paisaje' },
     });

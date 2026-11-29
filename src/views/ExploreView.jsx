@@ -4,6 +4,7 @@ import PuzzleDetailModal from '../components/PuzzleDetailModal';
 import MapModal from '../components/MapModal';
 import UserProfileModal from '../components/UserProfileModal';
 import Frase from '../assets/Finito-frase.png';
+import { getTranslatedPuzzleStatus } from '../utils/puzzleStatus';
 
 const FALLBACK_IMG =
   'data:image/svg+xml;utf8,' +
@@ -109,7 +110,12 @@ export default function ExploreView({
     }
   };
 
-  const otherUsersPuzzles = puzzles.filter((p) => p.userId !== currentUser?.id);
+  const knownUserIds = new Set(users.map((user) => String(user.id)));
+  const otherUsersPuzzles = puzzles.filter(
+    (puzzle) =>
+      puzzle.userId !== currentUser?.id &&
+      knownUserIds.has(String(puzzle.userId))
+  );
 
   const puzzlesWithDistance = otherUsersPuzzles.map((p) => {
     const calculated = getDistanceKm(currentUser?.lat, currentUser?.lon, p.lat, p.lon);
@@ -375,7 +381,7 @@ export default function ExploreView({
                     </h3>
                     <p className="text-xs text-[#18181B] bg-[#F5F3FF] px-2.5 py-1.5 rounded-xl border border-[#E5E0F5] inline-flex items-center gap-1.5 font-semibold">
                       <CheckCircle className="w-3.5 h-3.5 text-[#5B3DF5] shrink-0" />
-                      <span>{puzzle.status}</span>
+                      <span>{getTranslatedPuzzleStatus(puzzle.status, t)}</span>
                     </p>
                     <p className="text-xs text-[#6B7280] line-clamp-2">{puzzle.description}</p>
                   </div>

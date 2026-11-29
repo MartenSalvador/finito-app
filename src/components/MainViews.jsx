@@ -44,8 +44,10 @@ export default function MainViews({
   onDeleteCompletedPuzzle,
   onAcceptTrade,
   onRejectTrade,
+  onCancelTrade,
   onOpenChat,
   onConfirmTrade,
+  onSendFeedback,
   lang,
   t,
 }) {
@@ -166,6 +168,7 @@ export default function MainViews({
             setIsLoggedIn={setIsLoggedIn}
             onLogout={onLogout}
             onDeleteAccount={onDeleteAccount}
+            onSendFeedback={onSendFeedback}
             onDeletePuzzle={onDeletePuzzle}
             onUpdatePuzzle={onUpdatePuzzle}
             onUpdateProfile={onUpdateProfile}
@@ -206,6 +209,7 @@ export default function MainViews({
             toggleFavorite={onToggleFavorite}
             onAcceptTrade={onAcceptTrade}
             onRejectTrade={onRejectTrade}
+            onCancelTrade={onCancelTrade}
             onOpenChat={onOpenChat}
             onOpenUserProfile={onOpenUserProfile}
             t={t}

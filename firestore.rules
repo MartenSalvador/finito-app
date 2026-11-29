@@ -205,6 +205,7 @@ service cloud.firestore {
           'status',
           'chatProposalId',
           'rejectedAt',
+          'cancelledAt',
           'expired',
           'blockedByUser',
           'completedAt'
@@ -228,6 +229,12 @@ service cloud.firestore {
               || request.resource.data.expired == true)
             && (!changedKeys.hasAny(['blockedByUser'])
               || request.resource.data.blockedByUser == true))
+          || (resource.data.status == 'pending'
+            && request.resource.data.status == 'cancelled'
+            && request.auth.uid == resource.data.senderId
+            && request.resource.data.cancelledAt is int
+            && changedKeys.hasAll(['status', 'cancelledAt'])
+            && changedKeys.hasOnly(['status', 'cancelledAt']))
           || validTradeCompletion(tradeId));
     }
 
@@ -371,6 +378,7 @@ service cloud.firestore {
               'status',
               'chatProposalId',
               'rejectedAt',
+              'cancelledAt',
               'expired',
               'blockedByUser',
               'completedAt'
@@ -460,6 +468,33 @@ service cloud.firestore {
         ]);
       allow read, delete: if signedIn()
         && resource.data.reporterId == request.auth.uid;
+    }
+
+    match /feedback/{feedbackId} {
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly([
+          'userId',
+          'type',
+          'message',
+          'status',
+          'createdAt'
+        ])
+        && request.resource.data.keys().hasAll([
+          'userId',
+          'type',
+          'message',
+          'status',
+          'createdAt'
+        ])
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.type in ['suggestion', 'question', 'bug']
+        && request.resource.data.message is string
+        && request.resource.data.message.size() >= 10
+        && request.resource.data.message.size() <= 4000
+        && request.resource.data.status == 'new'
+        && request.resource.data.createdAt is timestamp;
+      allow read, delete: if signedIn()
+        && resource.data.userId == request.auth.uid;
     }
 
     match /{document=**} {

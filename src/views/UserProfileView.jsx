@@ -6,13 +6,13 @@ import {
   Puzzle,
   Sparkles,
   Star,
-  X,
 } from 'lucide-react';
 import UserBadgesSection from '../components/UserBadgesSection';
 import UserTradePuzzlesGrid from '../components/UserTradePuzzlesGrid';
 import CompletedGallerySection from '../components/profile/CompletedGallerySection';
 import CompletedPuzzleModal from '../components/profile/CompletedPuzzleModal';
 import PuzzleDetailModal from '../components/PuzzleDetailModal';
+import ProfilePhotoModal from '../components/profile/ProfilePhotoModal';
 import useProfileGalleryScroll from '../hooks/useProfileGalleryScroll';
 
 function getInitials(name = '') {
@@ -51,22 +51,6 @@ export default function UserProfileView({
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [userId]);
-
-  useEffect(() => {
-    if (!isAvatarOpen) return undefined;
-
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    const handleKeyDown = (event) => {
-      if (event.key === 'Escape') setIsAvatarOpen(false);
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      window.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [isAvatarOpen]);
 
   const handleSelectSection = (section) => {
     setActiveSection(section);
@@ -297,28 +281,12 @@ export default function UserProfileView({
       )}
 
       {isAvatarOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={t?.viewProfilePhoto || 'Foto de perfil'}
-          onClick={() => setIsAvatarOpen(false)}
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-[#18181B]/80 backdrop-blur-xs p-4 animate-fade-in"
-        >
-          <button
-            type="button"
-            onClick={() => setIsAvatarOpen(false)}
-            aria-label={t?.closeModal || 'Cerrar'}
-            className="absolute top-4 right-4 rounded-full bg-white/95 p-2 text-[#18181B] shadow-lg"
-          >
-            <X className="h-5 w-5" />
-          </button>
-          <img
-            src={profileUser.avatar}
-            alt={profileUser.name}
-            onClick={(event) => event.stopPropagation()}
-            className="max-h-[85vh] max-w-[90vw] rounded-2xl object-contain shadow-2xl"
-          />
-        </div>
+        <ProfilePhotoModal
+          src={profileUser.avatar}
+          name={profileUser.name}
+          onClose={() => setIsAvatarOpen(false)}
+          t={t}
+        />
       )}
     </div>
   );

@@ -83,6 +83,7 @@ async function cleanupRemoteAccountData(userId) {
     query(collection(db, 'proposals'), where('senderId', '==', targetId)),
     query(collection(db, 'proposals'), where('receiverId', '==', targetId)),
     query(collection(db, 'reports'), where('reporterId', '==', targetId)),
+    query(collection(db, 'feedback'), where('userId', '==', targetId)),
   ]);
 
   await Promise.all([

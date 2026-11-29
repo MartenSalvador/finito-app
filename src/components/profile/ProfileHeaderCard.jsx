@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Award, Camera, Check, Edit3, Loader2, LogOut, MapPin, X } from 'lucide-react';
 import { uploadImageFile } from '../../utils/storageHelpers';
+import ProfilePhotoModal from './ProfilePhotoModal';
 
 const presetAvatars = [
   'https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQnSugLl-WnjdnsjUha_gbYjDoIhut5UpXnZRdkxzTxhA&s=10',
@@ -20,6 +21,7 @@ export default function ProfileHeaderCard({
   t,
 }) {
   const [isEditing, setIsEditing] = useState(false);
+  const [isPhotoOpen, setIsPhotoOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [profileError, setProfileError] = useState('');
   const [avatarFile, setAvatarFile] = useState(null);
@@ -199,11 +201,18 @@ export default function ProfileHeaderCard({
     <div className="bg-white border border-[#E5E0F5] shadow-2xs rounded-3xl p-5 sm:p-6 text-center space-y-4 relative transition-all duration-300">
       {!isEditing ? (
         <div className="animate-slide-step">
-          <img
-            src={currentUser.avatar || presetAvatars[0]}
-            alt={currentUser.name}
-            className="w-20 h-20 rounded-full object-cover mx-auto border-2 border-[#5B3DF5] shadow-sm bg-[#F5F3FF] transition-transform duration-300 hover:scale-105"
-          />
+          <button
+            type="button"
+            onClick={() => setIsPhotoOpen(true)}
+            aria-label={t?.viewProfilePhoto || 'Ver foto de perfil ampliada'}
+            className="mx-auto block rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-[#5B3DF5] focus-visible:ring-offset-2"
+          >
+            <img
+              src={currentUser.avatar || presetAvatars[0]}
+              alt={currentUser.name}
+              className="w-20 h-20 rounded-full object-cover border-2 border-[#5B3DF5] shadow-sm bg-[#F5F3FF] transition-transform duration-300 hover:scale-105"
+            />
+          </button>
 
           <div className="mt-3">
             <div className="flex items-center justify-center gap-2">
@@ -438,6 +447,12 @@ export default function ProfileHeaderCard({
           </div>
         </form>
       )}
+      <ProfilePhotoModal
+        src={isPhotoOpen ? currentUser.avatar || presetAvatars[0] : ''}
+        name={currentUser.name}
+        onClose={() => setIsPhotoOpen(false)}
+        t={t}
+      />
     </div>
   );
 }

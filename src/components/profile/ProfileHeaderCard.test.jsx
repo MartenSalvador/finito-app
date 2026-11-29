@@ -23,7 +23,13 @@ describe('ProfileHeaderCard avatar upload', () => {
     const onUpdateProfile = vi.fn().mockResolvedValue();
     render(
       <ProfileHeaderCard
-        currentUser={{ id: 'user-a', name: 'Ana', city: 'Bremen' }}
+        currentUser={{
+          id: 'user-a',
+          name: 'Ana',
+          city: 'Bremen',
+          lat: 53.05,
+          lon: 8.63,
+        }}
         onUpdateProfile={onUpdateProfile}
       />
     );
@@ -41,5 +47,27 @@ describe('ProfileHeaderCard avatar upload', () => {
       'https://storage.example.com/users/user-a/avatar.jpg'
     );
     expect(onUpdateProfile.mock.calls[0][0].avatar).not.toContain('data:image');
+  });
+
+  it('opens the current user profile photo in a preview modal', () => {
+    render(
+      <ProfileHeaderCard
+        currentUser={{
+          id: 'user-a',
+          name: 'Ana',
+          city: 'Bremen',
+          avatar: 'ana-profile.jpg',
+        }}
+      />
+    );
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Ver foto de perfil ampliada' })
+    );
+
+    expect(screen.getByRole('dialog', { name: 'Foto de perfil' })).toBeTruthy();
+    expect(screen.getAllByAltText('Ana').some((image) =>
+      image.getAttribute('src') === 'ana-profile.jpg'
+    )).toBe(true);
   });
 });

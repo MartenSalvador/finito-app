@@ -20,11 +20,7 @@ import { db, auth } from './firebase/config';
 import { uploadImageFile } from './utils/storageHelpers';
 import { translations } from './translations';
 
-import { INITIAL_USERS } from './data/mockUsers';
-import { INITIAL_PUZZLES } from './data/mockPuzzles';
-import { INITIAL_TRADES } from './data/mockTrades';
-import { INITIAL_COMPLETED_PUZZLES } from './data/mockCompletedPuzzles';
-import { BADGES_CATALOG, INITIAL_USER_BADGES } from './data/mockBadges';
+import { BADGES_CATALOG } from './data/badgesCatalog';
 
 import { useTradeLifecycle } from './hooks/useTradeLifecycle';
 import { useAuthAndOnboarding } from './hooks/useAuthAndOnboarding';
@@ -47,18 +43,18 @@ export default function App() {
   const [lang, setLang] = useState('es');
   const t = translations[lang] || translations.es;
 
-  const [users, setUsers] = useState(INITIAL_USERS);
+  const [users, setUsers] = useState([]);
   const [currentUser, setCurrentUser] = useState(null);
   const [activeTab, setActiveTab] = useState('explore');
   const [previousTab, setPreviousTab] = useState('explore');
   const [viewedUserId, setViewedUserId] = useState(null);
 
-  const [puzzles, setPuzzles] = useState(INITIAL_PUZZLES);
-  const [completedPuzzles, setCompletedPuzzles] = useState(INITIAL_COMPLETED_PUZZLES);
-  const [userBadges, setUserBadges] = useState(INITIAL_USER_BADGES);
+  const [puzzles, setPuzzles] = useState([]);
+  const [completedPuzzles, setCompletedPuzzles] = useState([]);
+  const [userBadges, setUserBadges] = useState({});
   const [favorites, setFavorites] = useState({});
   const [tradeModalPuzzle, setTradeModalPuzzle] = useState(null);
-  const [trades, setTrades] = useState(INITIAL_TRADES);
+  const [trades, setTrades] = useState([]);
   const [proposals, setProposals] = useState([]);
   const [inboxNavigationVersion, setInboxNavigationVersion] = useState(0);
   const [profileNavigationVersion, setProfileNavigationVersion] = useState(0);
@@ -97,11 +93,7 @@ export default function App() {
           ...docSnap.data(),
         }));
 
-        setPuzzles(() => {
-          const seenIds = new Set(firestorePuzzles.map((p) => p.id));
-          const remainingInitial = INITIAL_PUZZLES.filter((p) => !seenIds.has(p.id));
-          return [...firestorePuzzles, ...remainingInitial];
-        });
+        setPuzzles(firestorePuzzles);
       },
       (error) => {
         console.error('Error escuchando colección puzzles:', error);
@@ -144,6 +136,7 @@ export default function App() {
     createTradeProposal,
     acceptTrade,
     rejectTrade,
+    cancelTrade,
     openChatFromTrade,
     completeTrade,
   } = useTradeLifecycle({
@@ -201,11 +194,7 @@ export default function App() {
 
   // Public profile documents never contain account credentials or moderation state.
   useEffect(() => {
-    if (!canListenPrivateCollections) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setUsers(INITIAL_USERS);
-      return;
-    }
+    if (!authReady) return;
 
     const unsubscribe = onSnapshot(
       collection(db, 'publicProfiles'),
@@ -215,13 +204,7 @@ export default function App() {
           ...docSnap.data(),
         }));
 
-        setUsers(() => {
-          const mergedMap = new Map();
-          INITIAL_USERS.forEach((u) => mergedMap.set(u.id, u));
-          firestoreUsers.forEach((u) => mergedMap.set(u.id, u));
-          return Array.from(mergedMap.values());
-        });
-
+        setUsers(firestoreUsers);
       },
       (error) => {
         console.error('Error escuchando perfiles públicos:', error);
@@ -229,7 +212,7 @@ export default function App() {
     );
 
     return () => unsubscribe();
-  }, [canListenPrivateCollections]);
+  }, [authReady]);
 
   useEffect(() => {
     if (!canListenPrivateCollections || !currentUser?.id) return;
@@ -256,7 +239,7 @@ export default function App() {
   useEffect(() => {
     if (!canListenPrivateCollections) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
-      setCompletedPuzzles(INITIAL_COMPLETED_PUZZLES);
+      setCompletedPuzzles([]);
       return;
     }
 
@@ -273,13 +256,7 @@ export default function App() {
           ...docSnap.data(),
         }));
 
-        setCompletedPuzzles(() => {
-          const seenIds = new Set(firestoreCompleted.map((item) => item.id));
-          const remainingInitial = INITIAL_COMPLETED_PUZZLES.filter(
-            (item) => !seenIds.has(item.id)
-          );
-          return [...firestoreCompleted, ...remainingInitial];
-        });
+        setCompletedPuzzles(firestoreCompleted);
       },
       (error) => {
         console.error('Error escuchando colección completedPuzzles:', error);
@@ -293,7 +270,7 @@ export default function App() {
   useEffect(() => {
     if (!canListenPrivateCollections) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
-      setTrades(INITIAL_TRADES);
+      setTrades([]);
       return;
     }
 
@@ -313,14 +290,11 @@ export default function App() {
           ...docSnap.data(),
         }));
 
-        setTrades(() => {
-          const seenIds = new Set(firestoreTrades.map((tr) => tr.id));
-          const remainingInitial = INITIAL_TRADES.filter((tr) => !seenIds.has(tr.id));
-          return [
-            ...firestoreTrades.sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0)),
-            ...remainingInitial,
-          ];
-        });
+        setTrades(
+          firestoreTrades.sort(
+            (a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0)
+          )
+        );
       },
       (error) => {
         console.error('Error escuchando colección trades:', error);
@@ -635,6 +609,34 @@ export default function App() {
     }
   };
 
+  const handleSendFeedback = async ({ type, message }) => {
+    const userId = auth.currentUser?.uid;
+    const normalizedMessage =
+      typeof message === 'string' ? message.trim() : '';
+
+    if (
+      !userId ||
+      !['suggestion', 'question', 'bug'].includes(type) ||
+      normalizedMessage.length < 10 ||
+      normalizedMessage.length > 4000
+    ) {
+      throw new Error('El mensaje de sugerencias no es válido.');
+    }
+
+    try {
+      await addDoc(collection(db, 'feedback'), {
+        userId,
+        type,
+        message: normalizedMessage,
+        status: 'new',
+        createdAt: serverTimestamp(),
+      });
+    } catch (error) {
+      console.error('Error guardando mensaje de sugerencias en Firestore:', error);
+      throw error;
+    }
+  };
+
   const handleCreateTradeProposal = async (newProp) => {
     const targetPuzzle = activeTradePuzzle || tradeModalPuzzle;
     await createTradeProposal(newProp, targetPuzzle);
@@ -720,6 +722,7 @@ export default function App() {
         onDeleteCompletedPuzzle={handleDeleteCompletedPuzzle}
         onAcceptTrade={acceptTrade}
         onRejectTrade={rejectTrade}
+        onCancelTrade={cancelTrade}
         onConfirmTrade={completeTrade}
         onOpenChat={openChatFromTrade}
         lang={lang}
@@ -730,6 +733,7 @@ export default function App() {
         onUnblockUser={unblockUser}
         onReportUser={reportUser}
         onDeleteAccount={handleDeleteAccount}
+        onSendFeedback={handleSendFeedback}
       />
       </Suspense>
 

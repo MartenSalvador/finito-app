@@ -28,6 +28,9 @@ function firestoreValue(value) {
       ? { integerValue: String(value) }
       : { doubleValue: value };
   }
+  if (value && typeof value.timestampValue === 'string') {
+    return { timestampValue: value.timestampValue };
+  }
   if (Array.isArray(value)) {
     return { arrayValue: { values: value.map(firestoreValue) } };
   }
@@ -212,6 +215,29 @@ await expectStatus(
   403,
   'participant cannot complete a pending trade'
 );
+await expectStatus(
+  await write(
+    'trades/trade-ab',
+    { status: 'cancelled', cancelledAt: Date.now() },
+    { uid: 'bob', updateMask: ['status', 'cancelledAt'] }
+  ),
+  403,
+  'receiver cannot cancel the sender’s proposal'
+);
+await expectStatus(
+  await write('trades/trade-cancel', trade, { uid: 'alice' }),
+  200,
+  'sender creates a second pending trade for cancellation test'
+);
+await expectStatus(
+  await write(
+    'trades/trade-cancel',
+    { status: 'cancelled', cancelledAt: Date.now() },
+    { uid: 'alice', updateMask: ['status', 'cancelledAt'] }
+  ),
+  200,
+  'sender can cancel their own pending proposal'
+);
 
 const proposal = {
   id: 'proposal-ab',
@@ -320,6 +346,15 @@ await expectStatus(
   ),
   200,
   'receiver accepts trade after creating its linked proposal'
+);
+await expectStatus(
+  await write(
+    'trades/trade-ab',
+    { status: 'cancelled', cancelledAt: Date.now() },
+    { uid: 'alice', updateMask: ['status', 'cancelledAt'] }
+  ),
+  403,
+  'sender cannot cancel an accepted trade'
 );
 await expectStatus(
   await write(
@@ -638,3 +673,88 @@ await expectStatus(
   'other user cannot read report'
 );
 console.log('PASS report privacy');
+
+const feedback = {
+  userId: 'alice',
+  type: 'suggestion',
+  message: 'Please add a puzzle search filter.',
+  status: 'new',
+  createdAt: { timestampValue: new Date().toISOString() },
+};
+await expectStatus(
+  await write('feedback/feedback-alice', feedback, { uid: 'alice' }),
+  200,
+  'signed-in user submits feedback'
+);
+await expectStatus(
+  await request('/feedback/feedback-alice', { uid: 'alice' }),
+  200,
+  'user can read their own feedback'
+);
+await expectStatus(
+  await request('/feedback/feedback-alice', { uid: 'bob' }),
+  403,
+  'other user cannot read feedback'
+);
+const ownFeedbackQuery = await request(':runQuery', {
+  method: 'POST',
+  uid: 'alice',
+  body: {
+    structuredQuery: {
+      from: [{ collectionId: 'feedback' }],
+      where: {
+        fieldFilter: {
+          field: { fieldPath: 'userId' },
+          op: 'EQUAL',
+          value: { stringValue: 'alice' },
+        },
+      },
+    },
+  },
+});
+await expectStatus(
+  ownFeedbackQuery,
+  200,
+  'user can query their feedback for account deletion'
+);
+assert.equal(
+  (Array.isArray(ownFeedbackQuery.body) ? ownFeedbackQuery.body : [])
+    .filter((item) => item.document).length,
+  1
+);
+await expectStatus(
+  await write(
+    'feedback/feedback-forged',
+    { ...feedback, userId: 'bob' },
+    { uid: 'alice' }
+  ),
+  403,
+  'user cannot submit feedback under another account'
+);
+await expectStatus(
+  await write(
+    'feedback/feedback-invalid',
+    { ...feedback, type: 'other' },
+    { uid: 'alice' }
+  ),
+  403,
+  'feedback type is restricted to supported categories'
+);
+await expectStatus(
+  await write(
+    'feedback/feedback-alice',
+    {},
+    { uid: 'alice', updateMask: ['message'] }
+  ),
+  403,
+  'users cannot modify submitted feedback'
+);
+await expectStatus(
+  await request('/feedback/feedback-alice', {
+    uid: 'alice',
+    method: 'DELETE',
+  }),
+  200,
+  'user can delete their own feedback'
+);
+console.log('PASS feedback privacy and validation');

@@ -10,7 +10,8 @@ import {
   Share2,
   Check,
 } from 'lucide-react';
-import { INITIAL_USERS } from '../data/mockUsers';
+import { getTranslatedPuzzleStatus } from '../utils/puzzleStatus';
+import InstagramStoryShareButton from './InstagramStoryShareButton';
 
 const FALLBACK_IMG =
   'data:image/svg+xml;utf8,' +
@@ -26,7 +27,7 @@ export default function PuzzleDetailModal({
   onClose,
   onTrade,
   onOpenUserProfile,
-  users = INITIAL_USERS,
+  users = [],
   readOnly = false,
   t
 }) {
@@ -74,6 +75,13 @@ export default function PuzzleDetailModal({
     ownerProfile?.avatar || ownerProfile?.photo || ownerProfile?.image || '';
 
   const currentImage = rawImages[activeImageIndex] || rawImages[0];
+  const piecesText = puzzle.pieces
+    ? ` (${puzzle.pieces} ${t?.pieces || 'piezas'})`
+    : '';
+  const titleText = puzzle.title || 'Puzzle';
+  const shareText =
+    t?.sharePuzzleText?.replace('{title}', `${titleText}${piecesText}`) ||
+    `¡Mirá este puzzle disponible para intercambio en Finito: ${titleText}${piecesText}!`;
 
   const isFav = Array.isArray(favorites) ? favorites.includes(puzzle.id) : false;
   const isMine = currentUser && puzzle.userId ? puzzle.userId === currentUser.id : false;
@@ -90,11 +98,6 @@ export default function PuzzleDetailModal({
 
   const handleShare = async () => {
     const shareUrl = window.location.href;
-    const piecesText = puzzle.pieces ? ` (${puzzle.pieces} ${t?.pieces || 'piezas'})` : '';
-    const titleText = puzzle.title || 'Puzzle';
-    const shareText =
-      t?.sharePuzzleText?.replace('{title}', `${titleText}${piecesText}`) ||
-      `¡Mirá este puzzle disponible para intercambio en Finito: ${titleText}${piecesText}!`;
 
     if (navigator.share) {
       try {
@@ -209,28 +212,36 @@ export default function PuzzleDetailModal({
               </span>
             </span>
 
-            <button
-              type="button"
-              onClick={handleShare}
-              title={copied ? t?.linkCopied || 'Enlace copiado' : t?.share || 'Compartir'}
-              className={`px-2.5 py-1.5 rounded-xl border text-xs font-bold transition-all duration-200 active:scale-95 inline-flex items-center gap-1.5 shrink-0 ${
-                copied
-                  ? 'bg-[#5B3DF5] text-white border-[#5B3DF5]'
-                  : 'bg-[#F5F3FF] hover:bg-[#EBE7FF] text-[#18181B] hover:text-[#5B3DF5] border-[#E5E0F5]'
-              }`}
-            >
-              {copied ? (
-                <>
-                  <Check className="w-3.5 h-3.5" />
-                  <span>{t?.copied || 'Copiado'}</span>
-                </>
-              ) : (
-                <>
-                  <Share2 className="w-3.5 h-3.5 text-[#5B3DF5]" />
-                  <span>{t?.share || 'Compartir'}</span>
-                </>
-              )}
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <InstagramStoryShareButton
+                imageUrl={currentImage === FALLBACK_IMG ? '' : currentImage}
+                title={titleText}
+                text={shareText}
+                t={t}
+              />
+              <button
+                type="button"
+                onClick={handleShare}
+                title={copied ? t?.linkCopied || 'Enlace copiado' : t?.share || 'Compartir'}
+                className={`px-2.5 py-1.5 rounded-xl border text-xs font-bold transition-all duration-200 active:scale-95 inline-flex items-center gap-1.5 shrink-0 ${
+                  copied
+                    ? 'bg-[#5B3DF5] text-white border-[#5B3DF5]'
+                    : 'bg-[#F5F3FF] hover:bg-[#EBE7FF] text-[#18181B] hover:text-[#5B3DF5] border-[#E5E0F5]'
+                }`}
+              >
+                {copied ? (
+                  <>
+                    <Check className="w-3.5 h-3.5" />
+                    <span>{t?.copied || 'Copiado'}</span>
+                  </>
+                ) : (
+                  <>
+                    <Share2 className="w-3.5 h-3.5 text-[#5B3DF5]" />
+                    <span>{t?.share || 'Compartir'}</span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
 
           <h2 className="text-xl font-extrabold text-[#18181B] leading-snug">
@@ -284,7 +295,9 @@ export default function PuzzleDetailModal({
             <CheckCircle className="w-4 h-4 text-[#5B3DF5] shrink-0" />
             <span>
               {t?.status || 'Estado'}:{' '}
-              <strong className="font-bold">{puzzle.status || 'Disponible'}</strong>
+              <strong className="font-bold">
+                {getTranslatedPuzzleStatus(puzzle.status || 'Disponible', t)}
+              </strong>
             </span>
           </div>
 

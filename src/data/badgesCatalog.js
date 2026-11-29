@@ -28,16 +28,3 @@ export const BADGES_CATALOG = [
     description: 'Compartió rompecabezas terminados en su galería'
   }
 ];
-
-export const INITIAL_USER_BADGES = {
-  u1: ['first-swap', 'trusted-neighbor', 'active-trader', 'gallery-keeper'],
-  u2: ['first-swap', 'trusted-neighbor', 'active-trader', 'gallery-keeper'],
-  u3: ['first-swap', 'trusted-neighbor', 'gallery-keeper'],
-  u4: ['first-swap'],
-  u5: ['first-swap', 'trusted-neighbor', 'active-trader', 'gallery-keeper'],
-  u6: ['first-swap'],
-  u7: ['first-swap', 'trusted-neighbor'],
-  u8: ['first-swap', 'gallery-keeper'],
-  u9: ['first-swap', 'trusted-neighbor', 'active-trader'],
-  u10: ['first-swap']
-};

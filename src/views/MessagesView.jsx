@@ -16,7 +16,6 @@ import {
   Trash2,
 } from 'lucide-react';
 import { db } from '../firebase/config';
-import { INITIAL_USERS } from '../data/mockUsers';
 import { isFirestoreDocId } from '../utils/firestoreIdHelpers';
 import PuzzleDetailModal from '../components/PuzzleDetailModal';
 
@@ -116,7 +115,7 @@ export default function MessagesView({
   setProposals,
   currentUser,
   puzzles = [],
-  users = INITIAL_USERS,
+  users = [],
   blockedUserIds = [],
   selectedProposalId = null,
   onClearSelectedProposal,

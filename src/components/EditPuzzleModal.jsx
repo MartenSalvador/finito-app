@@ -1,6 +1,7 @@
-import { useState } from 'react';
-import { X, ImagePlus, Trash2, Save } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { X, ImagePlus, Loader2, Trash2, Save } from 'lucide-react';
 import CityAutocompleteInput from './CityAutocompleteInput';
+import { uploadImageFile } from '../utils/storageHelpers';
 
 export default function EditPuzzleModal({ puzzle, onClose, onSave, t }) {
   const [title, setTitle] = useState(puzzle.title || '');
@@ -17,28 +18,74 @@ export default function EditPuzzleModal({ puzzle, onClose, onSave, t }) {
         ? [puzzle.image]
         : [''];
 
-  const [images, setImages] = useState(initialImages);
+  const [images, setImages] = useState(
+    initialImages.map((url) => ({ url, file: null, previewUrl: '' }))
+  );
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
+  const previewUrls = useRef(new Set());
 
-  const handleImageChange = (index, value) => {
-    const updated = [...images];
-    updated[index] = value;
-    setImages(updated);
+  useEffect(
+    () => () => {
+      previewUrls.current.forEach((url) => URL.revokeObjectURL(url));
+      previewUrls.current.clear();
+    },
+    []
+  );
+
+  const handleImageFileChange = (index, file) => {
+    if (!file) return;
+    if (!file.type?.startsWith('image/')) {
+      setSaveError(t?.profilePhotoTypeError || 'Elegí un archivo de imagen válido.');
+      return;
+    }
+
+    const previousPreviewUrl = images[index]?.previewUrl;
+    if (previousPreviewUrl) {
+      URL.revokeObjectURL(previousPreviewUrl);
+      previewUrls.current.delete(previousPreviewUrl);
+    }
+    const previewUrl = URL.createObjectURL(file);
+    previewUrls.current.add(previewUrl);
+    setSaveError('');
+    setImages((prev) =>
+      prev.map((image, i) =>
+        i === index ? { ...image, file, previewUrl } : image
+      )
+    );
   };
 
   const handleAddImage = () => {
     if (images.length < 3) {
-      setImages([...images, '']);
+      setSaveError('');
+      setImages([...images, { url: '', file: null, previewUrl: '' }]);
     }
   };
 
   const handleRemoveImage = (index) => {
+    setSaveError('');
+    const removed = images[index];
+    if (removed?.previewUrl) {
+      URL.revokeObjectURL(removed.previewUrl);
+      previewUrls.current.delete(removed.previewUrl);
+    }
     const updated = images.filter((_, i) => i !== index);
-    setImages(updated.length > 0 ? updated : ['']);
+    setImages(
+      updated.length > 0
+        ? updated
+        : [{ url: '', file: null, previewUrl: '' }]
+    );
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!title.trim() || !images[0]?.trim()) return;
+    if (isSaving || !title.trim()) return;
+    if (!images[0]?.file && !images[0]?.url.trim()) {
+      setSaveError(
+        t?.editPuzzlePhotoRequired || 'Elegí al menos una foto para la publicación.'
+      );
+      return;
+    }
 
     let lat = puzzle.lat ?? 53.0526;
     let lon = puzzle.lon ?? 8.6293;
@@ -67,22 +114,48 @@ export default function EditPuzzleModal({ puzzle, onClose, onSave, t }) {
       }
     }
 
-    const validImages = images.map((img) => img.trim()).filter((img) => img !== '');
-    if (validImages.length === 0) return;
+    setIsSaving(true);
+    setSaveError('');
+    try {
+      const validImages = [];
+      for (const image of images) {
+        if (image.file) {
+          validImages.push(await uploadImageFile(image.file, 'puzzles'));
+        } else if (image.url.trim()) {
+          validImages.push(image.url.trim());
+        }
+      }
 
-    onSave({
-      ...puzzle,
-      title: title.trim(),
-      pieces: Number(pieces),
-      status,
-      description: description.trim(),
-      city: trimmedCity,
-      lat,
-      lon,
-      images: validImages,
-      image: validImages[0],
-    });
-    onClose();
+      if (validImages.length === 0) {
+        setSaveError(
+          t?.editPuzzlePhotoRequired || 'Elegí al menos una foto para la publicación.'
+        );
+        return;
+      }
+
+      await onSave({
+        ...puzzle,
+        title: title.trim(),
+        pieces: Number(pieces),
+        status,
+        description: description.trim(),
+        city: trimmedCity,
+        lat,
+        lon,
+        images: validImages,
+        image: validImages[0],
+      });
+      onClose();
+    } catch (error) {
+      console.error('No se pudieron guardar las fotos de la publicación:', error);
+      setSaveError(
+        error?.message ||
+          t?.editPuzzlePhotoError ||
+          'No se pudieron guardar las fotos. Intentá nuevamente.'
+      );
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   return (
@@ -185,36 +258,62 @@ export default function EditPuzzleModal({ puzzle, onClose, onSave, t }) {
                 {images.length}/3
               </span>
             </div>
-            {images.map((imgUrl, index) => (
-              <div key={index} className="flex gap-2 items-center animate-slide-step">
-                <input
-                  type="url"
-                  placeholder={
-                    index === 0
-                      ? t?.mainPhotoPlaceholder || 'URL Foto Principal https://...'
-                      : t?.additionalPhotoPlaceholder
-                        ? t.additionalPhotoPlaceholder(index + 1)
-                        : `URL Foto ${index + 1} https://...`
-                  }
-                  value={imgUrl}
-                  onChange={(e) => handleImageChange(index, e.target.value)}
-                  required={index === 0}
-                  className="w-full bg-[#F5F3FF] border border-[#E5E0F5] rounded-2xl px-4 py-2.5 text-sm text-[#18181B] placeholder-[#6B7280]/75 focus:outline-none focus:border-[#5B3DF5] focus:bg-white transition-all duration-200"
-                />
-                {images.length > 1 && (
-                  <button
-                    type="button"
-                    onClick={() => handleRemoveImage(index)}
-                    className="bg-[#F5F3FF] hover:bg-[#EBE7FF] text-[#5B3DF5] border border-[#E5E0F5] p-2.5 rounded-2xl transition-all duration-200 active:scale-90 shrink-0"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+            {images.map((image, index) => (
+              <div key={index} className="space-y-2 animate-slide-step">
+                <div className="flex gap-2 items-center">
+                  <label className="flex min-w-0 flex-1 items-center gap-2.5 bg-[#F5F3FF] hover:bg-[#EFEAFF] border border-dashed border-[#E5E0F5] hover:border-[#5B3DF5] rounded-2xl px-4 py-2.5 text-sm font-bold text-[#6B7280] hover:text-[#5B3DF5] cursor-pointer transition-colors">
+                    <ImagePlus className="w-4 h-4 shrink-0" />
+                    <span className="truncate">
+                      {image.file?.name ||
+                        (image.url
+                          ? t?.replacePuzzlePhoto || 'Elegí una foto para reemplazar la actual'
+                          : index === 0
+                            ? t?.mainPhotoPlaceholder || 'Elegí la foto principal'
+                            : t?.additionalPhotoPlaceholder?.(index + 1) ||
+                              `Elegí foto ${index + 1}`)}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      disabled={isSaving}
+                      aria-label={
+                        image.url
+                          ? t?.replacePuzzlePhoto ||
+                            'Elegí una foto para reemplazar la actual'
+                          : index === 0
+                            ? t?.mainPhotoPlaceholder || 'Elegí la foto principal'
+                            : t?.additionalPhotoPlaceholder?.(index + 1) ||
+                              `Elegí foto ${index + 1}`
+                      }
+                      onChange={(e) => handleImageFileChange(index, e.target.files?.[0])}
+                      className="sr-only"
+                    />
+                  </label>
+                  {images.length > 1 && (
+                    <button
+                      type="button"
+                      disabled={isSaving}
+                      onClick={() => handleRemoveImage(index)}
+                      aria-label={t?.removePhoto || 'Eliminar foto'}
+                      className="bg-[#F5F3FF] hover:bg-[#EBE7FF] text-[#5B3DF5] border border-[#E5E0F5] p-2.5 rounded-2xl transition-all duration-200 active:scale-90 shrink-0"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+                {(image.previewUrl || image.url) && (
+                  <img
+                    src={image.previewUrl || image.url}
+                    alt={`${puzzle.title || 'Puzzle'} ${index + 1}`}
+                    className="h-24 w-24 rounded-xl border border-[#E5E0F5] object-cover"
+                  />
                 )}
               </div>
             ))}
             {images.length < 3 && (
               <button
                 type="button"
+                disabled={isSaving}
                 onClick={handleAddImage}
                 className="w-full border border-dashed border-[#E5E0F5] hover:border-[#5B3DF5] bg-[#F5F3FF]/70 hover:bg-[#F5F3FF] text-[#6B7280] hover:text-[#5B3DF5] py-2.5 rounded-2xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all duration-200 active:scale-[0.99]"
               >
@@ -235,9 +334,16 @@ export default function EditPuzzleModal({ puzzle, onClose, onSave, t }) {
             />
           </div>
 
+          {saveError && (
+            <p role="alert" className="text-xs text-red-700">
+              {saveError}
+            </p>
+          )}
+
           <div className="flex gap-3 pt-2">
             <button
               type="button"
+              disabled={isSaving}
               onClick={onClose}
               className="flex-1 bg-[#F5F3FF] hover:bg-[#EBE7FF] text-[#18181B] border border-[#E5E0F5] font-bold py-3 rounded-2xl transition-all duration-200 active:scale-95 text-sm"
             >
@@ -245,9 +351,17 @@ export default function EditPuzzleModal({ puzzle, onClose, onSave, t }) {
             </button>
             <button
               type="submit"
+              disabled={isSaving}
               className="flex-1 bg-[#5B3DF5] hover:bg-[#482BD9] text-white font-bold py-3 rounded-2xl transition-all duration-200 active:scale-95 shadow-2xs hover:shadow-md text-sm flex items-center justify-center gap-1.5"
             >
-              <Save className="w-4 h-4" /> {t?.saveChanges || 'Guardar Cambios'}
+              {isSaving ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Save className="w-4 h-4" />
+              )}
+              {isSaving
+                ? t?.savingBtn || 'Guardando...'
+                : t?.saveChanges || 'Guardar Cambios'}
             </button>
           </div>
         </form>

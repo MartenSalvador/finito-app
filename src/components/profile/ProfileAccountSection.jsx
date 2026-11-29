@@ -14,9 +14,9 @@ import {
 
 const DELETE_CONFIRM_WORD = 'ELIMINAR';
 const MIN_FEEDBACK_LENGTH = 10;
+const MAX_FEEDBACK_LENGTH = 4000;
 
 export default function ProfileAccountSection({
-  currentUser,
   onDeleteAccount,
   onSendFeedback,
   t,
@@ -59,6 +59,8 @@ export default function ProfileAccountSection({
           'Tu ciudad y coordenadas aproximadas se utilizan para mostrar rompecabezas cercanos y calcular distancias de referencia sin exponer tu domicilio exacto.',
         t?.privacyPoint3 ||
           'No subas ni compartas datos personales de valor (documentos, claves, datos bancarios o direcciones exactas). Podés eliminar tu cuenta y tus datos cuando quieras desde tu perfil.',
+        t?.privacyPoint4 ||
+          'Los mensajes de sugerencias se guardan asociados a tu cuenta, solo son accesibles para el equipo de Finito y se eliminan al borrar tu cuenta.',
       ].filter(Boolean),
     },
   };
@@ -159,9 +161,6 @@ export default function ProfileAccountSection({
       await onSendFeedback({
         type: feedbackType,
         message: trimmed,
-        userId: currentUser?.id || null,
-        userEmail: currentUser?.email || null,
-        createdAt: new Date().toISOString(),
       });
       setFeedbackMessage('');
       setFeedbackSent(true);
@@ -303,6 +302,10 @@ export default function ProfileAccountSection({
                     {t?.feedbackSubtitle ||
                       'Contanos qué mejorarías, hacé una consulta o avisá si notaste algún fallo.'}
                   </p>
+                  <p className="text-[11px] text-[#6B7280]">
+                    {t?.feedbackStorageNotice ||
+                      'El mensaje queda asociado a tu cuenta, solo lo ve el equipo de Finito y se elimina al borrar tu cuenta.'}
+                  </p>
                 </div>
                 <button
                   type="button"
@@ -355,6 +358,7 @@ export default function ProfileAccountSection({
 
                   <textarea
                     rows={3}
+                    maxLength={MAX_FEEDBACK_LENGTH}
                     value={feedbackMessage}
                     onChange={(e) => {
                       setFeedbackMessage(e.target.value);
