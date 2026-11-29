@@ -42,7 +42,7 @@ describe('PuzzleDetailModal profile context', () => {
 
     expect(screen.getByText('Complete (no missing pieces)')).toBeTruthy();
     expect(
-      screen.getByRole('button', { name: 'Historia de Instagram' })
+      screen.getByRole('button', { name: 'Historia IG' })
     ).toBeTruthy();
   });
 });

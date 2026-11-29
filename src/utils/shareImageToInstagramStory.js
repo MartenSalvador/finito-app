@@ -1,4 +1,4 @@
-export async function shareImageToInstagramStory({ imageUrl, title, text }) {
+export async function prepareImageToShare(imageUrl) {
   if (!imageUrl) {
     throw new Error('No hay una imagen disponible para compartir.');
   }
@@ -11,17 +11,19 @@ export async function shareImageToInstagramStory({ imageUrl, title, text }) {
   const blob = await response.blob();
   const type = blob.type.startsWith('image/') ? blob.type : 'image/jpeg';
   const extension = type.split('/')[1]?.replace('jpeg', 'jpg') || 'jpg';
-  const file = new File([blob], `finito-puzzle.${extension}`, { type });
+  return new File([blob], `finito-puzzle.${extension}`, { type });
+}
 
-  if (
+export function canSharePreparedImage(file) {
+  return Boolean(
+    file &&
     typeof navigator.share === 'function' &&
     typeof navigator.canShare === 'function' &&
     navigator.canShare({ files: [file] })
-  ) {
-    await navigator.share({ files: [file], title, text });
-    return 'shared';
-  }
+  );
+}
 
+export function downloadPreparedImage(file) {
   const downloadUrl = URL.createObjectURL(file);
   const link = document.createElement('a');
   link.href = downloadUrl;
@@ -30,5 +32,15 @@ export async function shareImageToInstagramStory({ imageUrl, title, text }) {
   link.click();
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000);
-  return 'downloaded';
+}
+
+export function sharePreparedImage(file, { title, text }) {
+  if (!canSharePreparedImage(file)) {
+    downloadPreparedImage(file);
+    return Promise.resolve('downloaded');
+  }
+
+  return Promise.resolve(
+    navigator.share({ files: [file], title, text })
+  ).then(() => 'shared');
 }

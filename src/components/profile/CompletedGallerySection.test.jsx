@@ -80,9 +80,7 @@ describe('CompletedGallerySection', () => {
 
     expect(screen.getByText('Puzzle terminado')).toBeTruthy();
     expect(screen.getByRole('img', { name: 'Puzzle terminado' })).toBeTruthy();
-    expect(
-      screen.getByRole('button', { name: 'Historia de Instagram' })
-    ).toBeTruthy();
+    expect(screen.getByLabelText('Historia IG')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Puzzles armados/i })).toBeNull();
   });
 

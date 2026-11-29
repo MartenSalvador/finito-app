@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { shareImageToInstagramStory } from './shareImageToInstagramStory';
+import {
+  canSharePreparedImage,
+  prepareImageToShare,
+  sharePreparedImage,
+} from './shareImageToInstagramStory';
 
 const originalShare = Object.getOwnPropertyDescriptor(navigator, 'share');
 const originalCanShare = Object.getOwnPropertyDescriptor(navigator, 'canShare');
@@ -23,17 +27,15 @@ function restoreDescriptor(target, key, descriptor) {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
-  vi.useRealTimers();
   restoreDescriptor(navigator, 'share', originalShare);
   restoreDescriptor(navigator, 'canShare', originalCanShare);
   restoreDescriptor(URL, 'createObjectURL', originalCreateObjectURL);
   restoreDescriptor(URL, 'revokeObjectURL', originalRevokeObjectURL);
 });
 
-describe('shareImageToInstagramStory', () => {
-  it('shares the image file through the device share sheet when supported', async () => {
-    const share = vi.fn().mockResolvedValue(undefined);
-    const canShare = vi.fn().mockReturnValue(true);
+describe('Instagram Story image sharing', () => {
+  it('prepares an image file without opening the share sheet', async () => {
+    const share = vi.fn();
     vi.stubGlobal(
       'fetch',
       vi.fn().mockResolvedValue({
@@ -45,38 +47,55 @@ describe('shareImageToInstagramStory', () => {
       configurable: true,
       value: share,
     });
+
+    const file = await prepareImageToShare(
+      'https://storage.example/puzzle.png'
+    );
+
+    expect(file).toBeInstanceOf(File);
+    expect(file.name).toBe('finito-puzzle.png');
+    expect(file.type).toBe('image/png');
+    expect(share).not.toHaveBeenCalled();
+  });
+
+  it('opens the device share sheet for a prepared image file', async () => {
+    const file = new File(['image'], 'finito-puzzle.png', {
+      type: 'image/png',
+    });
+    const share = vi.fn().mockResolvedValue(undefined);
+    const canShare = vi.fn().mockReturnValue(true);
+    Object.defineProperty(navigator, 'share', {
+      configurable: true,
+      value: share,
+    });
     Object.defineProperty(navigator, 'canShare', {
       configurable: true,
       value: canShare,
     });
 
+    expect(canSharePreparedImage(file)).toBe(true);
     await expect(
-      shareImageToInstagramStory({
-        imageUrl: 'https://storage.example/puzzle.png',
+      sharePreparedImage(file, {
         title: 'Puzzle terminado',
         text: 'Compartí mi puzzle.',
       })
     ).resolves.toBe('shared');
 
-    const shareData = share.mock.calls[0][0];
-    expect(shareData.files[0]).toBeInstanceOf(File);
-    expect(shareData.files[0].type).toBe('image/png');
-    expect(shareData.title).toBe('Puzzle terminado');
-    expect(canShare).toHaveBeenCalledWith({ files: shareData.files });
+    expect(share).toHaveBeenCalledWith({
+      files: [file],
+      title: 'Puzzle terminado',
+      text: 'Compartí mi puzzle.',
+    });
   });
 
-  it('downloads the image on devices without file sharing', async () => {
+  it('downloads the image when the browser cannot share files', async () => {
+    const file = new File(['image'], 'finito-puzzle.jpg', {
+      type: 'image/jpeg',
+    });
     const createObjectURL = vi.fn(() => 'blob:story-image');
     const click = vi
       .spyOn(HTMLAnchorElement.prototype, 'click')
       .mockImplementation(() => {});
-    vi.stubGlobal(
-      'fetch',
-      vi.fn().mockResolvedValue({
-        ok: true,
-        blob: async () => new Blob(['image'], { type: 'image/jpeg' }),
-      })
-    );
     Object.defineProperty(URL, 'createObjectURL', {
       configurable: true,
       value: createObjectURL,
@@ -86,19 +105,14 @@ describe('shareImageToInstagramStory', () => {
       value: vi.fn(),
     });
 
-    await expect(
-      shareImageToInstagramStory({
-        imageUrl: 'https://storage.example/puzzle.jpg',
-        title: 'Puzzle terminado',
-      })
-    ).resolves.toBe('downloaded');
+    await expect(sharePreparedImage(file, {})).resolves.toBe('downloaded');
 
     expect(click).toHaveBeenCalledOnce();
     expect(click.mock.contexts[0].download).toBe('finito-puzzle.jpg');
     expect(createObjectURL).toHaveBeenCalledOnce();
   });
 
-  it('reports a failed image request instead of claiming it was shared', async () => {
+  it('reports a failed image request', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn().mockResolvedValue({
@@ -108,10 +122,7 @@ describe('shareImageToInstagramStory', () => {
     );
 
     await expect(
-      shareImageToInstagramStory({
-        imageUrl: 'https://storage.example/forbidden.jpg',
-        title: 'Puzzle',
-      })
+      prepareImageToShare('https://storage.example/forbidden.jpg')
     ).rejects.toThrow('No se pudo cargar la imagen (403).');
   });
 });
