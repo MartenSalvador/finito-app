@@ -31,7 +31,7 @@ import { useAuthAndOnboarding } from './hooks/useAuthAndOnboarding';
 import { useModeration } from './hooks/useModeration';
 import { evaluateUserBadges } from './utils/badgeHelpers';
 import { deleteAccountAndData } from './utils/accountHelpers';
-import { mapFirestoreDocument } from './utils/firestoreIdHelpers';
+import { isFirestoreDocId, mapFirestoreDocument } from './utils/firestoreIdHelpers';
 import { toPublicProfile } from './utils/profileHelpers';
 
 import Navbar from './components/Navbar';
@@ -61,6 +61,7 @@ export default function App() {
   const [trades, setTrades] = useState(INITIAL_TRADES);
   const [proposals, setProposals] = useState([]);
   const [inboxNavigationVersion, setInboxNavigationVersion] = useState(0);
+  const [profileNavigationVersion, setProfileNavigationVersion] = useState(0);
   const [authReady, setAuthReady] = useState(false);
 
   useEffect(() => {
@@ -72,6 +73,9 @@ export default function App() {
 
   const handleNavigateTab = (tabId) => {
     setActiveTab(tabId);
+    if (tabId === 'profile') {
+      setProfileNavigationVersion((version) => version + 1);
+    }
     if (tabId === 'messages') {
       setInboxNavigationVersion((version) => version + 1);
       clearSelectedProposal();
@@ -459,6 +463,15 @@ export default function App() {
       );
     } catch (error) {
       console.error('Error actualizando perfil en Firestore:', error);
+      setCurrentUser(currentUser);
+      setUsers((prev) =>
+        prev.map((user) =>
+          user.id === currentUser.id
+            ? { ...user, id: currentUser.id, ...toPublicProfile(currentUser) }
+            : user
+        )
+      );
+      throw error;
     }
 
     if (!locationChanged) return;
@@ -486,7 +499,7 @@ export default function App() {
     // Sincroniza ubicación en los rompecabezas propios guardados en Firestore
     await Promise.all(
       ownedPuzzles.map(async (puzzle) => {
-        if (String(puzzle.id).startsWith('p')) return; // ignora mocks estáticos
+        if (!isFirestoreDocId(puzzle.id)) return;
         try {
           await updateDoc(doc(db, 'puzzles', puzzle.id), {
             city: nextUser.city,
@@ -553,7 +566,7 @@ export default function App() {
       return next;
     });
 
-    if (!puzzleId || String(puzzleId).startsWith('p')) return;
+    if (!isFirestoreDocId(puzzleId)) return;
 
     try {
       await deleteDoc(doc(db, 'puzzles', puzzleId));
@@ -690,6 +703,7 @@ export default function App() {
         proposals={proposals}
         setProposals={setProposals}
         inboxNavigationVersion={inboxNavigationVersion}
+        profileNavigationVersion={profileNavigationVersion}
         selectedProposalId={selectedProposalId}
         onClearSelectedProposal={clearSelectedProposal}
         setTradeModalPuzzle={handleRequestTrade}

@@ -43,6 +43,7 @@ const DISTANCE_OPTIONS = ['ALL', '10', '20', '50'];
 
 export default function ExploreView({
   puzzles = [],
+  users = [],
   favorites = [],
   currentUser,
   toggleFavorite,
@@ -403,6 +404,7 @@ export default function ExploreView({
           key={activePuzzleDetail.id}
           puzzle={activePuzzleDetail}
           currentUser={currentUser}
+          users={users}
           favorites={favList}
           toggleFavorite={toggleFavorite}
           onClose={() => setSelectedPuzzleDetail(null)}
@@ -417,6 +419,7 @@ export default function ExploreView({
         <UserProfileModal
           key={profileUserId}
           userId={profileUserId}
+          users={users}
           puzzles={puzzles}
           currentUser={currentUser}
           onClose={() => setProfileUserId(null)}

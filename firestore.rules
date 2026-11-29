@@ -44,6 +44,56 @@ service cloud.firestore {
         && (!message.keys().hasAny(['sentAt']) || message.sentAt is int);
     }
 
+    function validPuzzleSnapshotImages(images) {
+      return images is list
+        && images.size() <= 3
+        && (images.size() < 1 || (images[0] is string && images[0].size() <= 2048))
+        && (images.size() < 2 || (images[1] is string && images[1].size() <= 2048))
+        && (images.size() < 3 || (images[2] is string && images[2].size() <= 2048));
+    }
+
+    function validTradePuzzleSnapshot(snapshot, puzzleId, ownerId) {
+      return snapshot is map
+        && snapshot.keys().hasOnly([
+          'id',
+          'userId',
+          'userName',
+          'title',
+          'pieces',
+          'images',
+          'status',
+          'description',
+          'city'
+        ])
+        && snapshot.keys().hasAll([
+          'id',
+          'userId',
+          'userName',
+          'title',
+          'pieces',
+          'images',
+          'status',
+          'description',
+          'city'
+        ])
+        && snapshot.id == puzzleId
+        && snapshot.userId == ownerId
+        && snapshot.userName is string
+        && snapshot.userName.size() <= 100
+        && snapshot.title is string
+        && snapshot.title.size() <= 200
+        && snapshot.pieces is int
+        && snapshot.pieces >= 0
+        && snapshot.pieces <= 100000
+        && validPuzzleSnapshotImages(snapshot.images)
+        && snapshot.status is string
+        && snapshot.status.size() <= 40
+        && snapshot.description is string
+        && snapshot.description.size() <= 1000
+        && snapshot.city is string
+        && snapshot.city.size() <= 100;
+    }
+
     function validInitialProposalState() {
       let confirmations = request.resource.data.confirmations;
       let messages = request.resource.data.messages;
@@ -66,6 +116,18 @@ service cloud.firestore {
         && readBy.keys().hasOnly([request.auth.uid, request.resource.data.senderId])
         && readBy.get(request.auth.uid, false) == true
         && readBy.get(request.resource.data.senderId, false) == false
+        && (!request.resource.data.keys().hasAny(['requestedPuzzleSnapshot'])
+          || validTradePuzzleSnapshot(
+            request.resource.data.requestedPuzzleSnapshot,
+            request.resource.data.requestedPuzzleId,
+            request.resource.data.receiverId
+          ))
+        && (!request.resource.data.keys().hasAny(['offeredPuzzleSnapshot'])
+          || validTradePuzzleSnapshot(
+            request.resource.data.offeredPuzzleSnapshot,
+            request.resource.data.offeredPuzzleId,
+            request.resource.data.senderId
+          ))
         && !request.resource.data.keys().hasAny(['hiddenBy']);
     }
 
@@ -185,12 +247,20 @@ service cloud.firestore {
     }
 
     function validHiddenByUpdate() {
+      let otherUid = resource.data.senderId == request.auth.uid
+        ? resource.data.receiverId
+        : resource.data.senderId;
       let hiddenByChanges = request.resource.data.hiddenBy.diff(
         resource.data.get('hiddenBy', {})
       ).affectedKeys();
       return request.resource.data.hiddenBy is map
-        && hiddenByChanges.hasOnly([request.auth.uid])
-        && request.resource.data.hiddenBy[request.auth.uid] == true;
+        && ((hiddenByChanges.hasOnly([request.auth.uid])
+            && hiddenByChanges.hasAny([request.auth.uid])
+            && request.resource.data.hiddenBy.get(request.auth.uid, false) == true)
+          || (hiddenByChanges.hasOnly([otherUid])
+            && hiddenByChanges.hasAny([otherUid])
+            && request.resource.data.hiddenBy.get(otherUid, false) == false
+            && validMessageAppend()));
     }
 
     function validPublicProfile() {
@@ -330,6 +400,8 @@ service cloud.firestore {
           'targetOwnerName',
           'requestedPuzzleId',
           'offeredPuzzleId',
+          'requestedPuzzleSnapshot',
+          'offeredPuzzleSnapshot',
           'puzzleTargetTitle',
           'puzzleOfferedTitle',
           'status',

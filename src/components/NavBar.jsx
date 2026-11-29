@@ -12,13 +12,16 @@ export default function Navbar({
   tradesCount = 0,
   t,
 }) {
+  const profileAvatar = currentUser?.avatar || currentUser?.photo || currentUser?.image;
+  const profileName = currentUser?.name || t?.profileTab || 'Perfil';
+
   return (
     <header className="bg-white/95 backdrop-blur-xs border-b border-[#E5E0F5] shadow-2xs sticky top-0 z-30 px-3 sm:px-4 py-3 flex items-center justify-between gap-2 transition-colors duration-200">
       {/* Logo */}
       <button
         type="button"
         onClick={() => setActiveTab && setActiveTab('explore')}
-        className="flex items-center gap-2 cursor-pointer shrink-0 text-left focus:outline-none group active:scale-95 transition-transform duration-200"
+        className="flex items-center gap-2 cursor-pointer shrink-0 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[#5B3DF5] focus-visible:ring-offset-2 rounded-2xl group active:scale-95 transition-transform duration-200"
       >
         <div className="bg-[#F5F3FF] p-2 rounded-2xl border border-[#E5E0F5] group-hover:border-[#5B3DF5]/45 group-hover:bg-[#EBE7FF] transition-all duration-200">
           <img
@@ -68,13 +71,26 @@ export default function Navbar({
             <button
               type="button"
               onClick={() => setActiveTab && setActiveTab('profile')}
+              aria-label={
+                currentUser?.name
+                  ? `${t?.profileTab || 'Perfil'}: ${currentUser.name}`
+                  : t?.profileTab || 'Perfil'
+              }
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full border transition-all duration-200 active:scale-95 text-xs font-bold shrink-0 ${
                 activeTab === 'profile'
                   ? 'bg-[#5B3DF5] text-white border-[#5B3DF5] shadow-2xs'
                   : 'bg-[#F5F3FF] hover:bg-[#EBE7FF] text-[#18181B] border-[#E5E0F5]'
               }`}
             >
-              <User className="w-4 h-4 shrink-0" />
+              {profileAvatar ? (
+                <img
+                  src={profileAvatar}
+                  alt={profileName}
+                  className="w-5 h-5 rounded-full object-cover border border-[#E5E0F5] shrink-0"
+                />
+              ) : (
+                <User className="w-4 h-4 shrink-0" aria-hidden="true" />
+              )}
               <span className="hidden sm:inline max-w-28 truncate">
                 {currentUser?.name || t?.profileTab || 'Perfil'}
               </span>
@@ -85,14 +101,14 @@ export default function Navbar({
             <button
               type="button"
               onClick={() => onOpenAuthModal && onOpenAuthModal('login')}
-              className="px-3.5 py-1.5 rounded-full text-xs font-bold bg-[#F5F3FF] hover:bg-[#EBE7FF] text-[#5B3DF5] border border-[#E5E0F5] transition-all duration-200 active:scale-95 shrink-0"
+              className="px-3.5 py-1.5 rounded-full text-xs font-bold bg-[#F5F3FF] hover:bg-[#EBE7FF] text-[#5B3DF5] border border-[#E5E0F5] transition-all duration-200 active:scale-95 shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#5B3DF5] focus-visible:ring-offset-2"
             >
               {t?.loginBtn || 'Ingresar'}
             </button>
             <button
               type="button"
               onClick={() => onOpenAuthModal && onOpenAuthModal('register')}
-              className="px-3.5 py-1.5 rounded-full text-xs font-extrabold bg-[#FFD43B] hover:bg-[#FCC419] text-[#18181B] transition-all duration-200 shadow-2xs hover:shadow active:scale-95 shrink-0"
+              className="hidden sm:inline-flex px-3.5 py-1.5 rounded-full text-xs font-extrabold bg-[#FFD43B] hover:bg-[#FCC419] text-[#18181B] transition-all duration-200 shadow-2xs hover:shadow active:scale-95 shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#5B3DF5] focus-visible:ring-offset-2"
             >
               {t?.registerBtn || 'Registrarse'}
             </button>

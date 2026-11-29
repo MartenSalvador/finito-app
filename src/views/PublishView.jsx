@@ -1,8 +1,8 @@
 import { useState, useEffect } from 'react';
 import { addDoc, collection, serverTimestamp } from 'firebase/firestore';
-import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 import { ImagePlus, Loader2, Trash2, Upload } from 'lucide-react';
-import { db, storage } from '../firebase/config';
+import { db } from '../firebase/config';
+import { uploadImageFile } from '../utils/storageHelpers';
 
 const MAX_PHOTOS = 3;
 
@@ -94,20 +94,14 @@ export default function PublishView({ currentUser, addPuzzle, t }) {
     });
   };
 
-  const resolvePhotoUrls = async (ownerId) => {
+  const resolvePhotoUrls = async () => {
     const urls = [];
 
     for (let i = 0; i < photoSlots.length; i += 1) {
       const slot = photoSlots[i];
 
       if (slot.mode === 'file' && slot.file) {
-        const safeName = slot.file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
-        const storageRef = ref(
-          storage,
-          `puzzles/${ownerId}/${Date.now()}_${i}_${safeName}`
-        );
-        const snapshot = await uploadBytes(storageRef, slot.file);
-        const downloadUrl = await getDownloadURL(snapshot.ref);
+        const downloadUrl = await uploadImageFile(slot.file, 'puzzles');
         urls.push(downloadUrl);
       } else if (slot.mode === 'url' && slot.url.trim()) {
         urls.push(slot.url.trim());
@@ -139,8 +133,7 @@ export default function PublishView({ currentUser, addPuzzle, t }) {
     setPublishError('');
 
     try {
-      const ownerId = currentUser?.id || 'guest';
-      const validImages = await resolvePhotoUrls(ownerId);
+      const validImages = await resolvePhotoUrls();
 
       if (validImages.length === 0) {
         setPublishError(
@@ -176,8 +169,12 @@ export default function PublishView({ currentUser, addPuzzle, t }) {
     } catch (error) {
       console.error('Error al publicar el rompecabezas:', error);
       setPublishError(
-        t?.publishSubmitError ||
-          'No pudimos publicar el rompecabezas. Revisá tu conexión e intentá de nuevo.'
+        error?.code === 'storage/unauthorized'
+          ? t?.publishStoragePermissionError ||
+              'Firebase rechazó la subida. Revisá las reglas de Storage, tu sesión y el límite de 5 MB por imagen.'
+          : error?.message ||
+              t?.publishSubmitError ||
+              'No pudimos publicar el rompecabezas. Revisá tu conexión e intentá de nuevo.'
       );
     } finally {
       setIsPublishing(false);

@@ -69,7 +69,7 @@ export default function NavbarInferior({
               type="button"
               aria-current={isActive ? 'page' : undefined}
               onClick={() => setActiveTab && setActiveTab(item.id)}
-              className={`relative flex flex-col items-center gap-1 py-1 px-2.5 sm:px-3 rounded-2xl transition-all duration-200 active:scale-90 focus:outline-none ${
+              className={`relative flex flex-col items-center gap-1 py-1 px-2.5 sm:px-3 rounded-2xl transition-all duration-200 active:scale-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#5B3DF5] focus-visible:ring-offset-2 ${
                 isActive
                   ? 'text-[#5B3DF5] font-bold'
                   : 'text-[#6B7280] font-medium hover:text-[#18181B]'

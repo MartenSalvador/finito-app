@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { signInWithEmailAndPassword } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
 import { AlertCircle, Eye, EyeOff, Loader2, UserPlus } from 'lucide-react';
@@ -16,6 +16,11 @@ export default function AuthLoginForm({
   const [canCreateAccount, setCanCreateAccount] = useState(false);
   const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const emailInputRef = useRef(null);
+
+  useEffect(() => {
+    emailInputRef.current?.focus();
+  }, []);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -118,6 +123,7 @@ export default function AuthLoginForm({
           {t?.emailLabel || 'Correo electrónico'}
         </label>
         <input
+          ref={emailInputRef}
           type="email"
           autoComplete="username"
           placeholder={t?.emailPlaceholder || 'tu@correo.com'}

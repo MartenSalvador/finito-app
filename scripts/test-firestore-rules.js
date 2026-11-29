@@ -226,6 +226,28 @@ const proposal = {
   targetOwnerName: 'Bob',
   requestedPuzzleId: 'puzzle-bob',
   offeredPuzzleId: 'puzzle-alice',
+  requestedPuzzleSnapshot: {
+    id: 'puzzle-bob',
+    userId: 'bob',
+    userName: 'Bob',
+    title: 'Puzzle B',
+    pieces: 500,
+    images: ['https://example.test/puzzle-b.jpg'],
+    status: 'Disponible',
+    description: '',
+    city: '',
+  },
+  offeredPuzzleSnapshot: {
+    id: 'puzzle-alice',
+    userId: 'alice',
+    userName: 'Alice',
+    title: 'Puzzle A',
+    pieces: 1000,
+    images: ['https://example.test/puzzle-a.jpg'],
+    status: 'Disponible',
+    description: '',
+    city: '',
+  },
   puzzleTargetTitle: 'Puzzle B',
   puzzleOfferedTitle: 'Puzzle A',
   status: 'accepted',
@@ -249,6 +271,21 @@ await expectStatus(
   ),
   403,
   'proposal cannot be created with forged confirmations'
+);
+await expectStatus(
+  await write(
+    'proposals/proposal-invalid-puzzle-snapshot',
+    {
+      ...proposal,
+      requestedPuzzleSnapshot: {
+        ...proposal.requestedPuzzleSnapshot,
+        userId: 'alice',
+      },
+    },
+    { uid: 'bob' }
+  ),
+  403,
+  'proposal cannot contain a puzzle snapshot owned by another user'
 );
 await expectStatus(
   await write(
@@ -463,11 +500,12 @@ await expectStatus(
     {
       messages: [initialChatMessage],
       readBy: { alice: false, bob: true },
+      hiddenBy: { alice: false },
     },
-    { uid: 'bob', updateMask: ['messages', 'readBy'] }
+    { uid: 'bob', updateMask: ['messages', 'readBy', 'hiddenBy'] }
   ),
   200,
-  'participant appends own chat message and marks recipient unread'
+  'new message unhides chat for recipient and marks it unread'
 );
 await expectStatus(
   await write(
@@ -507,6 +545,15 @@ await expectStatus(
 await expectStatus(
   await write(
     'proposals/proposal-ab',
+    { hiddenBy: { alice: true } },
+    { uid: 'alice', updateMask: ['hiddenBy'] }
+  ),
+  200,
+  'participant can hide the chat again before a new confirmation'
+);
+await expectStatus(
+  await write(
+    'proposals/proposal-ab',
     {
       confirmations: { alice: true, bob: true },
       status: 'completed',
@@ -527,8 +574,10 @@ await expectStatus(
     {
       confirmations: { alice: false, bob: true },
       messages: [initialChatMessage, bobConfirmationMessage],
+      readBy: { alice: false, bob: true },
+      hiddenBy: { alice: false },
     },
-    { uid: 'bob', updateMask: ['confirmations', 'messages'] }
+    { uid: 'bob', updateMask: ['confirmations', 'messages', 'readBy', 'hiddenBy'] }
   ),
   200,
   'participant can confirm their own side'

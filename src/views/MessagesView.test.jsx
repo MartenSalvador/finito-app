@@ -78,6 +78,46 @@ describe('MessagesView chat persistence', () => {
     );
   });
 
+  it('inserts a selected emoji into the chat message input', () => {
+    renderChat('tAbCdEfGhIjKlMnOpQrS');
+
+    const input = screen.getByPlaceholderText('Escribí un mensaje...');
+    fireEvent.change(input, { target: { value: 'Hola' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Emojis' }));
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Insertar emoji 🧩' })
+    );
+
+    expect(input.value).toBe('Hola🧩');
+  });
+
+  it('prefers the current public profile avatar over the proposal snapshot', () => {
+    render(
+      <MessagesView
+        proposals={[
+          {
+            id: 'tAbCdEfGhIjKlMnOpQrS',
+            senderId: 'user-a',
+            senderName: 'Ana',
+            receiverId: 'user-b',
+            receiverName: 'Beto',
+            receiverAvatar: 'old-avatar.jpg',
+            status: 'accepted',
+            readBy: { 'user-a': true, 'user-b': false },
+            messages: [],
+            confirmations: { 'user-a': false, 'user-b': false },
+          },
+        ]}
+        setProposals={vi.fn()}
+        currentUser={{ id: 'user-a', name: 'Ana' }}
+        users={[{ id: 'user-b', name: 'Beto', avatar: 'current-avatar.jpg' }]}
+        selectedProposalId="tAbCdEfGhIjKlMnOpQrS"
+      />
+    );
+
+    expect(screen.getByAltText('Beto').getAttribute('src')).toBe('current-avatar.jpg');
+  });
+
   it('persists messages and restores input focus after sending', async () => {
     const sentAt = new Date('2026-11-28T16:40:00.000Z').getTime();
     vi.spyOn(Date, 'now').mockReturnValue(sentAt);
@@ -178,6 +218,117 @@ describe('MessagesView chat persistence', () => {
     expect(onConfirmTrade).not.toHaveBeenCalled();
   });
 
+  it('unhides the chat and marks it unread when the other participant sends a message', async () => {
+    render(
+      <MessagesView
+        proposals={[
+          {
+            id: 'tAbCdEfGhIjKlMnOpQrS',
+            senderId: 'user-a',
+            senderName: 'Ana',
+            receiverId: 'user-b',
+            receiverName: 'Beto',
+            status: 'accepted',
+            readBy: { 'user-a': true, 'user-b': true },
+            hiddenBy: { 'user-a': true },
+            messages: [],
+          },
+        ]}
+        setProposals={vi.fn()}
+        currentUser={{ id: 'user-b', name: 'Beto' }}
+        users={[{ id: 'user-a', name: 'Ana' }]}
+        selectedProposalId="tAbCdEfGhIjKlMnOpQrS"
+      />
+    );
+
+    fireEvent.change(screen.getByPlaceholderText('Escribí un mensaje...'), {
+      target: { value: 'Sigo interesado en el intercambio.' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Enviar' }));
+
+    await waitFor(() => {
+      const update = updateDocMock.mock.calls.find(
+        ([, fields]) => fields.messages
+      )?.[1];
+      expect(update?.hiddenBy).toEqual({ 'user-a': false });
+      expect(update?.readBy).toEqual({ 'user-a': false, 'user-b': true });
+    });
+  });
+
+  it('unhides the chat and notifies the other user when confirming the trade', async () => {
+    render(
+      <MessagesView
+        proposals={[
+          {
+            id: 'tAbCdEfGhIjKlMnOpQrS',
+            senderId: 'user-a',
+            senderName: 'Ana',
+            receiverId: 'user-b',
+            receiverName: 'Beto',
+            status: 'accepted',
+            readBy: { 'user-a': true, 'user-b': true },
+            hiddenBy: { 'user-a': true },
+            messages: [],
+            confirmations: { 'user-a': false, 'user-b': false },
+          },
+        ]}
+        setProposals={vi.fn()}
+        currentUser={{ id: 'user-b', name: 'Beto' }}
+        users={[{ id: 'user-a', name: 'Ana' }]}
+        selectedProposalId="tAbCdEfGhIjKlMnOpQrS"
+      />
+    );
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Confirmar intercambio' })
+    );
+
+    await waitFor(() => {
+      const update = updateDocMock.mock.calls.find(
+        ([, fields]) => fields.confirmations
+      )?.[1];
+      expect(update?.hiddenBy).toEqual({ 'user-a': false });
+      expect(update?.readBy).toEqual({ 'user-a': false, 'user-b': true });
+    });
+  });
+
+  it('explains that Firestore rules must be updated if reactivating a hidden chat is denied', async () => {
+    const permissionError = new Error('Missing or insufficient permissions');
+    permissionError.code = 'permission-denied';
+    updateDocMock.mockRejectedValue(permissionError);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    render(
+      <MessagesView
+        proposals={[
+          {
+            id: 'tAbCdEfGhIjKlMnOpQrS',
+            senderId: 'user-a',
+            senderName: 'Ana',
+            receiverId: 'user-b',
+            receiverName: 'Beto',
+            status: 'accepted',
+            readBy: { 'user-a': true, 'user-b': true },
+            hiddenBy: { 'user-a': true },
+            messages: [],
+          },
+        ]}
+        setProposals={vi.fn()}
+        currentUser={{ id: 'user-b', name: 'Beto' }}
+        users={[{ id: 'user-a', name: 'Ana' }]}
+        selectedProposalId="tAbCdEfGhIjKlMnOpQrS"
+      />
+    );
+
+    fireEvent.change(screen.getByPlaceholderText('Escribí un mensaje...'), {
+      target: { value: 'Hola' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Enviar' }));
+
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      'Actualizá las reglas de Firestore'
+    );
+  });
+
   it('completes the trade only when the other participant already confirmed', async () => {
     const onConfirmTrade = vi.fn();
     render(
@@ -217,6 +368,122 @@ describe('MessagesView chat persistence', () => {
     });
     expect(update.status).toBe('completed');
     expect(update.completedAt).toEqual(expect.any(Number));
+  });
+
+  it('shows both trade puzzles and a clear notice when the other person confirmed', () => {
+    render(
+      <MessagesView
+        proposals={[
+          {
+            id: 'tAbCdEfGhIjKlMnOpQrS',
+            senderId: 'user-a',
+            senderName: 'Ana',
+            receiverId: 'user-b',
+            receiverName: 'Beto',
+            status: 'accepted',
+            readBy: { 'user-a': true, 'user-b': true },
+            confirmations: { 'user-a': false, 'user-b': true },
+            requestedPuzzleId: 'requested-puzzle',
+            offeredPuzzleId: 'offered-puzzle',
+            puzzleTargetTitle: 'Puzzle solicitado',
+            puzzleOfferedTitle: 'Puzzle ofrecido',
+            messages: [],
+          },
+        ]}
+        setProposals={vi.fn()}
+        currentUser={{ id: 'user-a', name: 'Ana' }}
+        puzzles={[
+          {
+            id: 'requested-puzzle',
+            title: 'Puzzle solicitado',
+            image: 'requested.jpg',
+          },
+          {
+            id: 'offered-puzzle',
+            title: 'Puzzle ofrecido',
+            images: ['offered.jpg'],
+          },
+        ]}
+        users={[{ id: 'user-b', name: 'Beto' }]}
+        selectedProposalId="tAbCdEfGhIjKlMnOpQrS"
+      />
+    );
+
+    expect(screen.getByAltText('Puzzle solicitado').getAttribute('src')).toBe(
+      'requested.jpg'
+    );
+    expect(screen.getByAltText('Puzzle ofrecido').getAttribute('src')).toBe(
+      'offered.jpg'
+    );
+    expect(screen.getByRole('status').textContent).toContain(
+      'Beto ya confirmó el intercambio. Confirmá vos para cerrarlo.'
+    );
+  });
+
+  it('uses saved puzzle photos and opens their detail from the chat', () => {
+    render(
+      <MessagesView
+        proposals={[
+          {
+            id: 'tAbCdEfGhIjKlMnOpQrS',
+            senderId: 'user-a',
+            senderName: 'Ana',
+            receiverId: 'user-b',
+            receiverName: 'Beto',
+            status: 'accepted',
+            readBy: { 'user-a': true, 'user-b': true },
+            confirmations: { 'user-a': false, 'user-b': false },
+            requestedPuzzleId: 'requested-puzzle',
+            offeredPuzzleId: 'offered-puzzle',
+            puzzleTargetTitle: 'Puzzle guardado',
+            puzzleOfferedTitle: 'Puzzle ofrecido guardado',
+            requestedPuzzleSnapshot: {
+              id: 'requested-puzzle',
+              userId: 'user-b',
+              userName: 'Beto',
+              title: 'Puzzle guardado',
+              pieces: 500,
+              images: ['requested-snapshot.jpg', 'requested-back.jpg'],
+              status: 'Disponible',
+              description: 'El puzzle solicitado',
+              city: 'Montevideo',
+            },
+            offeredPuzzleSnapshot: {
+              id: 'offered-puzzle',
+              userId: 'user-a',
+              userName: 'Ana',
+              title: 'Puzzle ofrecido guardado',
+              pieces: 1000,
+              images: ['offered-snapshot.jpg'],
+              status: 'Disponible',
+              description: '',
+              city: '',
+            },
+            messages: [],
+          },
+        ]}
+        setProposals={vi.fn()}
+        currentUser={{ id: 'user-a', name: 'Ana' }}
+        selectedProposalId="tAbCdEfGhIjKlMnOpQrS"
+      />
+    );
+
+    expect(screen.getByAltText('Puzzle guardado').getAttribute('src')).toBe(
+      'requested-snapshot.jpg'
+    );
+    expect(screen.getByAltText('Puzzle ofrecido guardado').getAttribute('src')).toBe(
+      'offered-snapshot.jpg'
+    );
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /Pedís: Puzzle guardado/ })
+    );
+
+    const detailModal = screen.getByRole('dialog', { name: 'Puzzle guardado' });
+    expect(detailModal).toBeTruthy();
+    expect(screen.getByAltText('Puzzle guardado - 2').getAttribute('src')).toBe(
+      'requested-back.jpg'
+    );
   });
 
   it('keeps the message and reports the error when Firestore rejects it', async () => {

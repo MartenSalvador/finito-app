@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Images, Puzzle } from 'lucide-react';
+import { Images, Plus, Puzzle } from 'lucide-react';
 import ProfileHeaderCard from './ProfileHeaderCard';
 import UserTradePuzzlesGrid from '../UserTradePuzzlesGrid';
 import CompletedGallerySection from './CompletedGallerySection';
@@ -7,9 +7,11 @@ import ProfileAccountSection from './ProfileAccountSection';
 import CompletedPuzzleModal from './CompletedPuzzleModal';
 import EditPuzzleModal from '../EditPuzzleModal';
 import PuzzleDetailModal from '../PuzzleDetailModal';
+import useProfileGalleryScroll from '../../hooks/useProfileGalleryScroll';
 
 export default function ProfileView({
   currentUser,
+  users = [],
   puzzles = [],
   completedPuzzles = [],
   badgesCatalog = [],
@@ -41,9 +43,20 @@ export default function ProfileView({
   const unlockedBadges = badgesCatalog.filter((badge) => unlockedBadgeIds.includes(badge.id));
 
   const [activeSection, setActiveSection] = useState('trade'); // 'trade' | 'completed'
+  const {
+    sectionTabsRef,
+    scrollSpacerRef,
+    scrollSpacerHeight,
+    requestScroll,
+  } = useProfileGalleryScroll(activeSection);
   const [selectedPuzzleDetail, setSelectedPuzzleDetail] = useState(null);
   const [editingPuzzle, setEditingPuzzle] = useState(null);
   const [selectedCompletedPuzzle, setSelectedCompletedPuzzle] = useState(null);
+
+  const handleSelectSection = (section) => {
+    setActiveSection(section);
+    requestScroll();
+  };
 
   const handleLogoutClick = () => {
     setActiveSection('trade');
@@ -76,10 +89,15 @@ export default function ProfileView({
       />
 
       {/* Selector de sección igual que en UserProfileView */}
-      <div className="flex items-center gap-2">
+      <div
+        ref={sectionTabsRef}
+        data-testid="profile-gallery-tabs"
+        className="flex items-center gap-2"
+      >
         <button
           type="button"
-          onClick={() => setActiveSection('trade')}
+          aria-pressed={activeSection === 'trade'}
+          onClick={() => handleSelectSection('trade')}
           className={`flex-1 py-2.5 px-4 rounded-2xl font-bold text-xs transition-all duration-200 active:scale-95 flex items-center justify-center gap-2 border ${
             activeSection === 'trade'
               ? 'bg-[#5B3DF5] text-white border-[#5B3DF5] shadow-xs'
@@ -94,7 +112,8 @@ export default function ProfileView({
 
         <button
           type="button"
-          onClick={() => setActiveSection('completed')}
+          aria-pressed={activeSection === 'completed'}
+          onClick={() => handleSelectSection('completed')}
           className={`flex-1 py-2.5 px-4 rounded-2xl font-bold text-xs transition-all duration-200 active:scale-95 flex items-center justify-center gap-2 border ${
             activeSection === 'completed'
               ? 'bg-[#5B3DF5] text-white border-[#5B3DF5] shadow-xs'
@@ -111,15 +130,27 @@ export default function ProfileView({
       {/* Contenido según pestaña activa */}
       <div key={activeSection} className="animate-slide-step">
         {activeSection === 'trade' ? (
-          <UserTradePuzzlesGrid
-            puzzles={myPuzzles}
-            isOwnProfile={true}
-            onSelectPuzzle={setSelectedPuzzleDetail}
-            onEditPuzzle={setEditingPuzzle}
-            onDeletePuzzle={onDeletePuzzle}
-            onTrade={(puzzleToTrade) => setTradeModalPuzzle?.(puzzleToTrade)}
-            t={t}
-          />
+          <div className="space-y-3">
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setActiveTab?.('publish')}
+                className="inline-flex items-center gap-1.5 rounded-2xl bg-[#5B3DF5] px-3.5 py-2 text-xs font-bold text-white shadow-2xs transition-all duration-200 hover:bg-[#482BD9] active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#5B3DF5] focus-visible:ring-offset-2"
+              >
+                <Plus className="h-4 w-4" />
+                {t?.addTradePuzzle || 'Subir puzzle para intercambio'}
+              </button>
+            </div>
+            <UserTradePuzzlesGrid
+              puzzles={myPuzzles}
+              isOwnProfile={true}
+              onSelectPuzzle={setSelectedPuzzleDetail}
+              onEditPuzzle={setEditingPuzzle}
+              onDeletePuzzle={onDeletePuzzle}
+              onTrade={(puzzleToTrade) => setTradeModalPuzzle?.(puzzleToTrade)}
+              t={t}
+            />
+          </div>
         ) : (
           <CompletedGallerySection
             userId={userId}
@@ -128,7 +159,6 @@ export default function ProfileView({
             onDeleteCompletedPuzzle={onDeleteCompletedPuzzle}
             onSelectPuzzle={setSelectedCompletedPuzzle}
             allowUpload={true}
-            defaultOpen={true}
             t={t}
           />
         )}
@@ -140,6 +170,16 @@ export default function ProfileView({
         onSendFeedback={onSendFeedback}
         t={t}
       />
+
+      {scrollSpacerHeight > 0 && (
+        <div
+          ref={scrollSpacerRef}
+          data-testid="profile-scroll-spacer"
+          aria-hidden="true"
+          className="!mt-0"
+          style={{ height: `${scrollSpacerHeight}px` }}
+        />
+      )}
 
       <CompletedPuzzleModal
         key={selectedCompletedPuzzle?.id || 'closed'}
@@ -154,6 +194,7 @@ export default function ProfileView({
           key={selectedPuzzleDetail.id}
           puzzle={selectedPuzzleDetail}
           currentUser={currentUser}
+          users={users}
           favorites={favorites}
           toggleFavorite={toggleFavorite}
           onClose={() => setSelectedPuzzleDetail(null)}

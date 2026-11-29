@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { buildAcceptedTradeProposal } from './tradeHelpers';
+import {
+  buildAcceptedTradeProposal,
+  buildTradePuzzleSnapshot,
+} from './tradeHelpers';
 import { evaluateUserBadges } from './badgeHelpers';
 
 describe('trade helpers', () => {
@@ -28,11 +31,50 @@ describe('trade helpers', () => {
     expect(proposal.receiverId).toBe('user-b');
     expect(proposal.puzzleTargetTitle).toBe('Azul');
     expect(proposal.puzzleOfferedTitle).toBe('Rojo');
+    expect(proposal.requestedPuzzleSnapshot).toMatchObject({
+      id: 'puzzle-a',
+      userId: 'user-b',
+      title: 'Azul',
+      images: [],
+    });
+    expect(proposal.offeredPuzzleSnapshot).toMatchObject({
+      id: 'puzzle-b',
+      userId: 'user-a',
+      title: 'Rojo',
+      images: [],
+    });
     expect(proposal.messages[0].text).toBe('¿Intercambiamos?');
   });
 
   it('keeps a trade out of the proposal when it is missing', () => {
     expect(buildAcceptedTradeProposal(null)).toBeNull();
+  });
+
+  it('creates a bounded puzzle snapshot with all available photos', () => {
+    expect(
+      buildTradePuzzleSnapshot(
+        {
+          id: 'puzzle-1',
+          userId: 'user-a',
+          title: 'Puzzle',
+          pieces: '500',
+          image: 'first.jpg',
+          images: ['first.jpg', 'second.jpg', 'third.jpg', 'fourth.jpg'],
+          description: 'Un puzzle',
+        },
+        { userName: 'Ana' }
+      )
+    ).toEqual({
+      id: 'puzzle-1',
+      userId: 'user-a',
+      userName: 'Ana',
+      title: 'Puzzle',
+      pieces: 500,
+      images: ['first.jpg', 'second.jpg', 'third.jpg'],
+      status: 'Disponible',
+      description: 'Un puzzle',
+      city: '',
+    });
   });
 });
 

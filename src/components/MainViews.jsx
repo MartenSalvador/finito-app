@@ -22,6 +22,7 @@ export default function MainViews({
   proposals,
   setProposals,
   inboxNavigationVersion,
+  profileNavigationVersion,
   blockedUserIds = [],
   onBlockUser,
   onUnblockUser,
@@ -57,7 +58,7 @@ export default function MainViews({
       top: 0,
       behavior: prefersReducedMotion ? 'auto' : 'smooth',
     });
-  }, [activeTab]);
+  }, [activeTab, profileNavigationVersion]);
 
   const blockedSet = useMemo(
     () =>
@@ -100,6 +101,7 @@ export default function MainViews({
         {activeTab === 'explore' && (
           <ExploreView
             puzzles={visiblePuzzles}
+            users={users}
             favorites={favorites}
             currentUser={currentUser}
             toggleFavorite={onToggleFavorite}
@@ -136,6 +138,7 @@ export default function MainViews({
             proposals={proposals}
             setProposals={setProposals}
             currentUser={currentUser}
+            puzzles={puzzles}
             users={users}
             blockedUserIds={blockedUserIds}
             onBlockUser={onBlockUser}
@@ -153,6 +156,7 @@ export default function MainViews({
         {activeTab === 'profile' && (
           <ProfileView
             currentUser={currentUser}
+            users={users}
             puzzles={puzzles}
             completedPuzzles={completedPuzzles}
             badgesCatalog={badgesCatalog}
@@ -182,6 +186,8 @@ export default function MainViews({
             badgesCatalog={badgesCatalog}
             userBadges={userBadges}
             currentUser={currentUser}
+            favorites={favorites}
+            toggleFavorite={onToggleFavorite}
             onBack={handleBackFromUserProfile}
             onOpenUserProfile={onOpenUserProfile}
             onTrade={handleTradeFromUserProfile}

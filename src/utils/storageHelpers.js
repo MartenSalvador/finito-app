@@ -79,7 +79,7 @@ export async function uploadImageFile(file, folder = 'puzzles') {
     ? folder
     : 'puzzles';
   let uploadFile = file;
-  if (file.size > MAX_FILE_SIZE_BYTES && safeFolder === 'completedPuzzles') {
+  if (file.size > MAX_FILE_SIZE_BYTES) {
     uploadFile = await compressImageFile(file);
   }
   if (uploadFile.size > MAX_FILE_SIZE_BYTES) {

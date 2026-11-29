@@ -1,18 +1,35 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   addDoc,
   arrayRemove,
   collection,
   deleteDoc,
   doc,
+  getDoc,
   serverTimestamp,
   updateDoc,
 } from 'firebase/firestore';
-import { db } from '../firebase/config';
+import { auth, db } from '../firebase/config';
 import { buildAcceptedTradeProposal } from '../utils/tradeHelpers';
 import { isFirestoreDocId } from '../utils/firestoreIdHelpers';
 
 const FORTY_EIGHT_HOURS_MS = 48 * 60 * 60 * 1000;
+
+async function deletePuzzleIfOwned(puzzleId, userId) {
+  const puzzleRef = doc(db, 'puzzles', puzzleId);
+  const snapshot = await getDoc(puzzleRef);
+  if (!snapshot.exists()) return true;
+  if (snapshot.data().userId !== userId) return false;
+
+  try {
+    await deleteDoc(puzzleRef);
+    return true;
+  } catch (error) {
+    const latestSnapshot = await getDoc(puzzleRef);
+    if (!latestSnapshot.exists()) return true;
+    throw error;
+  }
+}
 
 export function useTradeLifecycle({
   currentUser,
@@ -30,6 +47,8 @@ export function useTradeLifecycle({
 }) {
   const [selectedProposalId, setSelectedProposalId] = useState(null);
   const [now, setNow] = useState(() => Date.now());
+  const authenticatedUserId = auth.currentUser?.uid || null;
+  const completedPuzzleDeleteAttempts = useRef(new Set());
   const blockedSet = useMemo(
     () => new Set(Array.isArray(blockedUserIds) ? blockedUserIds : []),
     [blockedUserIds]
@@ -124,6 +143,72 @@ export function useTradeLifecycle({
         return ownerId === currentUser.id;
       }).length
     : 0;
+
+  useEffect(() => {
+    if (!authenticatedUserId || !Array.isArray(proposals)) return;
+
+    proposals.forEach((proposal) => {
+      if (
+        !isFirestoreDocId(proposal.id) ||
+        !['completed', 'confirmed'].includes(proposal.status) ||
+        ![proposal.senderId, proposal.receiverId].includes(authenticatedUserId) ||
+        !proposal.confirmations?.[proposal.senderId] ||
+        !proposal.confirmations?.[proposal.receiverId]
+      ) {
+        return;
+      }
+
+      const tradePuzzleIds = [
+        proposal.requestedPuzzleId || proposal.requestedPuzzle?.id,
+        proposal.offeredPuzzleId || proposal.offeredPuzzle?.id,
+      ];
+      const ownedPuzzle = puzzles.find(
+        (puzzle) =>
+          tradePuzzleIds.includes(puzzle.id) &&
+          puzzle.userId === authenticatedUserId
+      );
+      if (!ownedPuzzle || !isFirestoreDocId(ownedPuzzle.id)) return;
+
+      const attemptKey = `${authenticatedUserId}:${proposal.id}:${ownedPuzzle.id}`;
+      if (completedPuzzleDeleteAttempts.current.has(attemptKey)) return;
+      completedPuzzleDeleteAttempts.current.add(attemptKey);
+
+      deletePuzzleIfOwned(ownedPuzzle.id, authenticatedUserId)
+        .then((deleted) => {
+          if (!deleted) {
+            completedPuzzleDeleteAttempts.current.delete(attemptKey);
+            console.error(
+              'No se eliminó el puzzle del intercambio porque no pertenece a la sesión autenticada.'
+            );
+            return;
+          }
+          setPuzzles((prev) =>
+            prev.filter((puzzle) => puzzle.id !== ownedPuzzle.id)
+          );
+          setFavorites((prev) => {
+            if (Array.isArray(prev)) {
+              return prev.filter((id) => id !== ownedPuzzle.id);
+            }
+            const next = {};
+            Object.entries(prev || {}).forEach(([userId, favoriteIds]) => {
+              next[userId] = Array.isArray(favoriteIds)
+                ? favoriteIds.filter((id) => id !== ownedPuzzle.id)
+                : [];
+            });
+            return next;
+          });
+          updateDoc(doc(db, 'users', authenticatedUserId), {
+            favorites: arrayRemove(ownedPuzzle.id),
+          }).catch((error) =>
+            console.error('Error actualizando favoritos tras el intercambio:', error)
+          );
+        })
+        .catch((error) => {
+          completedPuzzleDeleteAttempts.current.delete(attemptKey);
+          console.error('Error eliminando puzzle propio tras el intercambio:', error);
+        });
+    });
+  }, [authenticatedUserId, proposals, puzzles, setFavorites, setPuzzles]);
 
   const clearSelectedProposal = useCallback(() => {
     setSelectedProposalId(null);
@@ -539,7 +624,13 @@ export function useTradeLifecycle({
       if (requestedId) idsToRemove.add(requestedId);
       if (offeredId) idsToRemove.add(offeredId);
 
-      setPuzzles((prev) => prev.filter((puzzle) => !idsToRemove.has(puzzle.id)));
+      setPuzzles((prev) =>
+        prev.filter(
+          (puzzle) =>
+            !idsToRemove.has(puzzle.id) ||
+            puzzle.userId === authenticatedUserId
+        )
+      );
 
       if (idsToRemove.size > 0) {
         setFavorites((prev) => {
@@ -575,18 +666,9 @@ export function useTradeLifecycle({
         )
       );
 
-      // Persiste cambios en Firestore
-      for (const puzzleId of idsToRemove) {
-        if (!String(puzzleId).startsWith('p')) {
-          deleteDoc(doc(db, 'puzzles', puzzleId)).catch((err) =>
-            console.error('Error eliminando puzzle intercambiado en Firestore:', err)
-          );
-        }
-      }
-
-      if (currentUser?.id && idsToRemove.size > 0) {
+      if (authenticatedUserId && idsToRemove.size > 0) {
         for (const puzzleId of idsToRemove) {
-          updateDoc(doc(db, 'users', currentUser.id), {
+          updateDoc(doc(db, 'users', authenticatedUserId), {
             favorites: arrayRemove(puzzleId),
           }).catch(() => {});
         }
@@ -602,7 +684,7 @@ export function useTradeLifecycle({
       }
 
     },
-    [currentUser, puzzles, trades, setPuzzles, setFavorites, setProposals, setTrades]
+    [authenticatedUserId, puzzles, trades, setPuzzles, setFavorites, setProposals, setTrades]
   );
 
   return {

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Award, Camera, Check, Edit3, LogOut, MapPin, X } from 'lucide-react';
+import { Award, Camera, Check, Edit3, Loader2, LogOut, MapPin, X } from 'lucide-react';
+import { uploadImageFile } from '../../utils/storageHelpers';
 
 const presetAvatars = [
   'https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQnSugLl-WnjdnsjUha_gbYjDoIhut5UpXnZRdkxzTxhA&s=10',
@@ -19,9 +20,14 @@ export default function ProfileHeaderCard({
   t,
 }) {
   const [isEditing, setIsEditing] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [profileError, setProfileError] = useState('');
+  const [avatarFile, setAvatarFile] = useState(null);
+  const [avatarPreview, setAvatarPreview] = useState('');
   const [citySuggestions, setCitySuggestions] = useState([]);
   const debounceTimerRef = useRef(null);
   const abortControllerRef = useRef(null);
+  const avatarPreviewRef = useRef('');
 
   const [form, setForm] = useState({
     name: currentUser.name || '',
@@ -36,10 +42,21 @@ export default function ProfileHeaderCard({
     return () => {
       if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
       if (abortControllerRef.current) abortControllerRef.current.abort();
+      if (avatarPreviewRef.current) URL.revokeObjectURL(avatarPreviewRef.current);
     };
   }, []);
 
+  const clearAvatarPreview = () => {
+    if (avatarPreviewRef.current) {
+      URL.revokeObjectURL(avatarPreviewRef.current);
+      avatarPreviewRef.current = '';
+    }
+    setAvatarPreview('');
+    setAvatarFile(null);
+  };
+
   const handleOpenEdit = () => {
+    clearAvatarPreview();
     setForm({
       name: currentUser.name || '',
       city: currentUser.city || '',
@@ -48,17 +65,28 @@ export default function ProfileHeaderCard({
       lat: currentUser.lat,
       lon: currentUser.lon,
     });
+    setProfileError('');
     setIsEditing(true);
   };
 
   const handleFileUpload = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      setForm((prev) => ({ ...prev, avatar: reader.result }));
-    };
-    reader.readAsDataURL(file);
+    e.target.value = '';
+    if (!file.type?.startsWith('image/')) {
+      setProfileError(
+        t?.profilePhotoTypeError || 'Elegí un archivo de imagen válido.'
+      );
+      return;
+    }
+
+    clearAvatarPreview();
+    const preview = URL.createObjectURL(file);
+    avatarPreviewRef.current = preview;
+    setAvatarPreview(preview);
+    setAvatarFile(file);
+    setForm((prev) => ({ ...prev, avatar: '' }));
+    setProfileError('');
   };
 
   const handleCityInputChange = (e) => {
@@ -103,43 +131,60 @@ export default function ProfileHeaderCard({
 
   const handleSave = async (e) => {
     e.preventDefault();
-    if (!form.name.trim()) return;
+    if (!form.name.trim() || isSaving) return;
 
-    let lat = form.lat ?? currentUser.lat ?? 53.0526;
-    let lon = form.lon ?? currentUser.lon ?? 8.6293;
+    setIsSaving(true);
+    setProfileError('');
 
-    if (form.city && form.city.trim() !== '' && form.lat === undefined) {
-      try {
-        const response = await fetch(
-          `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(form.city)}&limit=1`,
-          {
-            headers: {
-              'User-Agent': 'Finito-PuzzleSwapApp (contacto@finito.app)',
-            },
+    try {
+      let lat = form.lat ?? currentUser.lat ?? 53.0526;
+      let lon = form.lon ?? currentUser.lon ?? 8.6293;
+
+      if (form.city && form.city.trim() !== '' && form.lat === undefined) {
+        try {
+          const response = await fetch(
+            `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(form.city)}&limit=1`,
+            {
+              headers: {
+                'User-Agent': 'Finito-PuzzleSwapApp (contacto@finito.app)',
+              },
+            }
+          );
+          const data = await response.json();
+          if (data && data.length > 0) {
+            lat = parseFloat(data[0].lat);
+            lon = parseFloat(data[0].lon);
           }
-        );
-        const data = await response.json();
-        if (data && data.length > 0) {
-          lat = parseFloat(data[0].lat);
-          lon = parseFloat(data[0].lon);
+        } catch (error) {
+          console.error('No se pudo obtener la geolocalización de la ciudad:', error);
         }
-      } catch (error) {
-        console.error('No se pudo obtener la geolocalización de la ciudad:', error);
       }
-    }
 
-    if (onUpdateProfile) {
-      onUpdateProfile({
+      const avatar = avatarFile
+        ? await uploadImageFile(avatarFile, 'users')
+        : form.avatar;
+      await onUpdateProfile?.({
         ...form,
+        avatar,
         name: form.name.trim(),
         city: form.city.trim(),
         lat,
         lon,
       });
-    }
 
-    setCitySuggestions([]);
-    setIsEditing(false);
+      clearAvatarPreview();
+      setCitySuggestions([]);
+      setIsEditing(false);
+    } catch (error) {
+      console.error('No se pudo guardar el perfil:', error);
+      setProfileError(
+        error?.message ||
+          t?.profileSaveError ||
+          'No se pudo guardar el perfil. Intentá nuevamente.'
+      );
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const handleLogoutClick = () => {
@@ -246,7 +291,9 @@ export default function ProfileHeaderCard({
             <div className="flex gap-1.5">
               <button
                 type="button"
+                disabled={isSaving}
                 onClick={() => {
+                  clearAvatarPreview();
                   setCitySuggestions([]);
                   setIsEditing(false);
                 }}
@@ -256,9 +303,15 @@ export default function ProfileHeaderCard({
               </button>
               <button
                 type="submit"
+                disabled={isSaving}
                 className="flex items-center gap-1 px-3 py-1.5 bg-[#5B3DF5] hover:bg-[#482BD9] text-white font-bold text-xs rounded-2xl transition-all duration-200 active:scale-95 shadow-2xs"
               >
-                <Check className="w-4 h-4" /> {t?.save || 'Guardar'}
+                {isSaving ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Check className="w-4 h-4" />
+                )}
+                {t?.save || 'Guardar'}
               </button>
             </div>
           </div>
@@ -270,16 +323,24 @@ export default function ProfileHeaderCard({
             <div className="flex items-center gap-4">
               <div className="relative w-14 h-14 shrink-0">
                 <img
-                  src={form.avatar}
+                  src={avatarPreview || form.avatar || presetAvatars[0]}
                   alt="Avatar actual"
                   className="w-14 h-14 rounded-full object-cover border border-[#E5E0F5]"
                 />
                 <label
+                  aria-label={t?.uploadOwnPhoto || 'Subir foto propia'}
                   className="absolute -bottom-1 -right-1 p-1 bg-[#5B3DF5] text-white rounded-full cursor-pointer hover:bg-[#482BD9] shadow-2xs transition-transform duration-200 active:scale-90"
                   title={t?.uploadOwnPhoto || 'Subir foto propia'}
                 >
                   <Camera className="w-3.5 h-3.5" />
-                  <input type="file" accept="image/*" onChange={handleFileUpload} className="hidden" />
+                  <input
+                    type="file"
+                    accept="image/*"
+                    disabled={isSaving}
+                    aria-label={t?.uploadOwnPhoto || 'Subir foto propia'}
+                    onChange={handleFileUpload}
+                    className="sr-only"
+                  />
                 </label>
               </div>
 
@@ -288,7 +349,11 @@ export default function ProfileHeaderCard({
                   <button
                     key={idx}
                     type="button"
-                    onClick={() => setForm((prev) => ({ ...prev, avatar: imgUrl }))}
+                    disabled={isSaving}
+                    onClick={() => {
+                      clearAvatarPreview();
+                      setForm((prev) => ({ ...prev, avatar: imgUrl }));
+                    }}
                     className={`rounded-full p-0.5 shrink-0 transition-all duration-200 active:scale-90 ${
                       form.avatar === imgUrl
                         ? 'ring-2 ring-[#5B3DF5] scale-105'
@@ -299,6 +364,11 @@ export default function ProfileHeaderCard({
                   </button>
                 ))}
               </div>
+              {profileError && (
+                <p role="alert" className="text-xs text-red-700">
+                  {profileError}
+                </p>
+              )}
             </div>
           </div>
 
@@ -309,6 +379,7 @@ export default function ProfileHeaderCard({
             <input
               type="text"
               value={form.name}
+              disabled={isSaving}
               onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
               className="w-full bg-[#F5F3FF] border border-[#E5E0F5] rounded-2xl px-3.5 py-2.5 text-xs text-[#18181B] focus:outline-none focus:border-[#5B3DF5] focus:bg-white transition-colors"
               required
@@ -322,6 +393,7 @@ export default function ProfileHeaderCard({
             <input
               type="text"
               value={form.city}
+              disabled={isSaving}
               onChange={handleCityInputChange}
               className="w-full bg-[#F5F3FF] border border-[#E5E0F5] rounded-2xl px-3.5 py-2.5 text-xs text-[#18181B] focus:outline-none focus:border-[#5B3DF5] focus:bg-white transition-colors"
               placeholder="Ej. Delmenhorst, Bremen..."
@@ -358,6 +430,7 @@ export default function ProfileHeaderCard({
             <textarea
               rows="2"
               value={form.bio}
+              disabled={isSaving}
               onChange={(e) => setForm((prev) => ({ ...prev, bio: e.target.value }))}
               className="w-full bg-[#F5F3FF] border border-[#E5E0F5] rounded-2xl px-3.5 py-2.5 text-xs text-[#18181B] focus:outline-none focus:border-[#5B3DF5] focus:bg-white transition-colors resize-none placeholder-[#6B7280]/75"
               placeholder={t?.bioPlaceholder || 'Contá un poco sobre tus puzzles favoritos...'}

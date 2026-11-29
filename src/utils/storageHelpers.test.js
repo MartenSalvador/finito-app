@@ -87,4 +87,64 @@ describe('image storage uploads', () => {
     expect(uploadedFile.size).toBeLessThan(5 * 1024 * 1024);
     expect(uploadBytesMock.mock.calls[0][2]).toEqual({ contentType: 'image/jpeg' });
   });
+
+  it('compresses oversized profile photos before uploading', async () => {
+    const file = new File(['large image'], 'avatar.png', { type: 'image/png' });
+    Object.defineProperty(file, 'size', { value: 6 * 1024 * 1024 });
+    const compressedBlob = new Blob(['compressed'], { type: 'image/jpeg' });
+    vi.stubGlobal(
+      'createImageBitmap',
+      vi.fn().mockResolvedValue({
+        width: 3000,
+        height: 3000,
+        close: vi.fn(),
+      })
+    );
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      drawImage: vi.fn(),
+    });
+    Object.defineProperty(HTMLCanvasElement.prototype, 'toBlob', {
+      configurable: true,
+      value: vi.fn((callback) => callback(compressedBlob)),
+    });
+
+    await uploadImageFile(file, 'users');
+
+    expect(refMock).toHaveBeenCalledWith(
+      {},
+      expect.stringMatching(/^users\/user-a\/\d+_avatar\.jpg$/)
+    );
+    expect(uploadBytesMock.mock.calls[0][1].type).toBe('image/jpeg');
+    expect(uploadBytesMock.mock.calls[0][1].size).toBeLessThan(5 * 1024 * 1024);
+  });
+
+  it('compresses oversized exchange puzzle photos before uploading', async () => {
+    const file = new File(['large image'], 'puzzle.png', { type: 'image/png' });
+    Object.defineProperty(file, 'size', { value: 6 * 1024 * 1024 });
+    const compressedBlob = new Blob(['compressed'], { type: 'image/jpeg' });
+    vi.stubGlobal(
+      'createImageBitmap',
+      vi.fn().mockResolvedValue({
+        width: 4000,
+        height: 3000,
+        close: vi.fn(),
+      })
+    );
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      drawImage: vi.fn(),
+    });
+    Object.defineProperty(HTMLCanvasElement.prototype, 'toBlob', {
+      configurable: true,
+      value: vi.fn((callback) => callback(compressedBlob)),
+    });
+
+    await uploadImageFile(file, 'puzzles');
+
+    expect(refMock).toHaveBeenCalledWith(
+      {},
+      expect.stringMatching(/^puzzles\/user-a\/\d+_puzzle\.jpg$/)
+    );
+    expect(uploadBytesMock.mock.calls[0][1].type).toBe('image/jpeg');
+    expect(uploadBytesMock.mock.calls[0][1].size).toBeLessThan(5 * 1024 * 1024);
+  });
 });

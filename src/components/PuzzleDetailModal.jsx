@@ -27,6 +27,7 @@ export default function PuzzleDetailModal({
   onTrade,
   onOpenUserProfile,
   users = INITIAL_USERS,
+  readOnly = false,
   t
 }) {
   const [activeImageIndex, setActiveImageIndex] = useState(0);
@@ -66,9 +67,8 @@ export default function PuzzleDetailModal({
   if (!puzzle) return null;
 
   const ownerProfile =
-    Array.isArray(users)
-      ? users.find((u) => u.id === puzzle.userId)
-      : null;
+    (currentUser?.id === puzzle.userId ? currentUser : null) ||
+    (Array.isArray(users) ? users.find((u) => u.id === puzzle.userId) : null);
 
   const ownerAvatar =
     ownerProfile?.avatar || ownerProfile?.photo || ownerProfile?.image || '';
@@ -120,6 +120,9 @@ export default function PuzzleDetailModal({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={puzzle.title || t?.puzzle || 'Puzzle'}
       onClick={onClose}
       className="fixed inset-0 bg-[#18181B]/45 backdrop-blur-xs z-50 flex items-center justify-center p-4 overflow-y-auto py-10 animate-fade-in"
     >
@@ -151,19 +154,21 @@ export default function PuzzleDetailModal({
             className="w-full h-full object-cover animate-slide-step"
           />
 
-          <button
-            type="button"
-            onClick={() => toggleFavorite?.(puzzle.id)}
-            aria-pressed={isFav}
-            title={t?.favorite || 'Favorito'}
-            className="absolute top-4 left-4 bg-white/95 hover:bg-[#F5F3FF] backdrop-blur-xs p-2.5 rounded-full text-[#6B7280] hover:text-[#5B3DF5] transition-all duration-200 active:scale-90 shadow-2xs border border-[#E5E0F5]"
-          >
-            <Heart
-              className={`w-5 h-5 transition-transform duration-200 ${
-                isFav ? 'fill-[#5B3DF5] text-[#5B3DF5] scale-110' : ''
-              }`}
-            />
-          </button>
+          {!isMine && !readOnly && (
+            <button
+              type="button"
+              onClick={() => toggleFavorite?.(puzzle.id)}
+              aria-pressed={isFav}
+              title={t?.favorite || 'Favorito'}
+              className="absolute top-4 left-4 bg-white/95 hover:bg-[#F5F3FF] backdrop-blur-xs p-2.5 rounded-full text-[#6B7280] hover:text-[#5B3DF5] transition-all duration-200 active:scale-90 shadow-2xs border border-[#E5E0F5]"
+            >
+              <Heart
+                className={`w-5 h-5 transition-transform duration-200 ${
+                  isFav ? 'fill-[#5B3DF5] text-[#5B3DF5] scale-110' : ''
+                }`}
+              />
+            </button>
+          )}
 
           <span className="absolute bottom-4 left-4 bg-[#FFD43B] px-3 py-1 rounded-full text-xs font-extrabold text-[#18181B] shadow-2xs tabular-nums">
             {puzzle.pieces ?? '?'} {t?.pieces || 'piezas'}
@@ -293,25 +298,27 @@ export default function PuzzleDetailModal({
           </div>
 
           {/* Botón de acción */}
-          <div className="pt-2">
-            {isMine ? (
-              <div className="w-full bg-[#F5F3FF] border border-[#E5E0F5] text-[#6B7280] text-xs font-semibold py-3 rounded-2xl text-center">
-                {t?.yourPost || 'Esta es tu publicación'}
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  onClose?.();
-                  onTrade?.(puzzle);
-                }}
-                className="w-full bg-[#5B3DF5] hover:bg-[#482BD9] text-white font-bold text-sm py-3 rounded-2xl transition-all duration-200 shadow-2xs hover:shadow-md active:scale-[0.98] flex items-center justify-center gap-2"
-              >
-                <RefreshCw className="w-4 h-4" />
-                {t?.proposeTrade || 'Proponer Intercambio'}
-              </button>
-            )}
-          </div>
+          {!readOnly && (
+            <div className="pt-2">
+              {isMine ? (
+                <div className="w-full bg-[#F5F3FF] border border-[#E5E0F5] text-[#6B7280] text-xs font-semibold py-3 rounded-2xl text-center">
+                  {t?.yourPost || 'Esta es tu publicación'}
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose?.();
+                    onTrade?.(puzzle);
+                  }}
+                  className="w-full bg-[#5B3DF5] hover:bg-[#482BD9] text-white font-bold text-sm py-3 rounded-2xl transition-all duration-200 shadow-2xs hover:shadow-md active:scale-[0.98] flex items-center justify-center gap-2"
+                >
+                  <RefreshCw className="w-4 h-4" />
+                  {t?.proposeTrade || 'Proponer Intercambio'}
+                </button>
+              )}
+            </div>
+          )}
         </div>
       </div>
     </div>

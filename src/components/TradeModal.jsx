@@ -18,6 +18,8 @@ export default function TradeModal({
     if (!Array.isArray(trades)) return locked;
 
     for (const tr of trades) {
+      if (tr?.rejectedAt || tr?.expired) continue;
+
       const status = tr?.status || 'pending';
       if (status === 'pending' || status === 'accepted') {
         if (tr.offeredPuzzleId) locked.add(tr.offeredPuzzleId);

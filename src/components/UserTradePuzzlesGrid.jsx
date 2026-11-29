@@ -1,4 +1,4 @@
-import { CheckCircle, RefreshCw } from 'lucide-react';
+import { CheckCircle, RefreshCw, Trash2 } from 'lucide-react';
 
 const FALLBACK_IMG =
   'data:image/svg+xml;utf8,' +
@@ -11,6 +11,7 @@ export default function UserTradePuzzlesGrid({
   isOwnProfile = false,
   onSelectPuzzle,
   onTrade,
+  onDeletePuzzle,
   t,
 }) {
   if (puzzles.length === 0) {
@@ -80,6 +81,29 @@ export default function UserTradePuzzlesGrid({
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
                   <span>{t?.proposeTrade || 'Proponer Intercambio'}</span>
+                </button>
+              </div>
+            )}
+
+            {isOwnProfile && onDeletePuzzle && (
+              <div className="p-4 pt-0">
+                <button
+                  type="button"
+                  aria-label={`${t?.deletePublication || 'Eliminar publicación'}: ${puzzle.title || ''}`}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    if (
+                      window.confirm(
+                        t?.confirmDeletePuzzle || '¿Estás seguro de eliminar esta publicación?'
+                      )
+                    ) {
+                      onDeletePuzzle(puzzle.id);
+                    }
+                  }}
+                  className="w-full bg-white hover:bg-[#F5F3FF] text-[#6B7280] hover:text-[#18181B] border border-[#E5E0F5] font-bold text-xs py-2.5 rounded-2xl transition-all duration-200 active:scale-95 flex items-center justify-center gap-1.5"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>{t?.deletePublication || 'Eliminar publicación'}</span>
                 </button>
               </div>
             )}

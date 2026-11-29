@@ -1,3 +1,35 @@
+export function buildTradePuzzleSnapshot(puzzle, fallback = {}) {
+  const puzzleImages = Array.isArray(puzzle?.images)
+    ? puzzle.images.filter(
+        (image) =>
+          typeof image === 'string' && image.trim() && image.length <= 2048
+      )
+    : [];
+  const rawImages =
+    puzzleImages.length > 0
+      ? puzzleImages
+      : typeof puzzle?.image === 'string' &&
+          puzzle.image.trim() &&
+          puzzle.image.length <= 2048
+        ? [puzzle.image]
+        : [];
+  const pieces = Number(puzzle?.pieces);
+  const boundedString = (value, defaultValue, maxLength) =>
+    String(value || defaultValue).slice(0, maxLength);
+
+  return {
+    id: String(puzzle?.id || fallback.id || ''),
+    userId: String(puzzle?.userId || fallback.userId || ''),
+    userName: boundedString(puzzle?.userName, fallback.userName || 'Usuario', 100),
+    title: boundedString(puzzle?.title, fallback.title || 'Rompecabezas', 200),
+    pieces: Number.isFinite(pieces) && pieces >= 0 ? Math.round(pieces) : 0,
+    images: rawImages.slice(0, 3),
+    status: boundedString(puzzle?.status, 'Disponible', 40),
+    description: boundedString(puzzle?.description, '', 1000),
+    city: boundedString(puzzle?.city, '', 100),
+  };
+}
+
 export function buildAcceptedTradeProposal(
   acceptedTrade,
   puzzles = [],
@@ -123,6 +155,15 @@ export function buildAcceptedTradeProposal(
     typeof acceptedTrade.createdAt === 'number'
       ? acceptedTrade.createdAt
       : Date.now();
+  const puzzleTargetTitle =
+    requestedPuzzle?.title ||
+    acceptedTrade.requestedPuzzleTitle ||
+    acceptedTrade.puzzleTitle ||
+    'Tu rompecabezas';
+  const puzzleOfferedTitle =
+    offeredPuzzle?.title ||
+    acceptedTrade.offeredPuzzleTitle ||
+    'Rompecabezas ofrecido';
 
   return {
     id: `prop-${Date.now()}`,
@@ -137,15 +178,20 @@ export function buildAcceptedTradeProposal(
     targetOwnerName: receiverName,
     requestedPuzzleId: requestedPuzzleId ? String(requestedPuzzleId) : null,
     offeredPuzzleId: offeredPuzzleId ? String(offeredPuzzleId) : null,
-    puzzleTargetTitle:
-      requestedPuzzle?.title ||
-      acceptedTrade.requestedPuzzleTitle ||
-      acceptedTrade.puzzleTitle ||
-      'Tu rompecabezas',
-    puzzleOfferedTitle:
-      offeredPuzzle?.title ||
-      acceptedTrade.offeredPuzzleTitle ||
-      'Rompecabezas ofrecido',
+    requestedPuzzleSnapshot: buildTradePuzzleSnapshot(requestedPuzzle, {
+      id: requestedPuzzleId,
+      userId: receiverId,
+      userName: receiverName,
+      title: puzzleTargetTitle,
+    }),
+    offeredPuzzleSnapshot: buildTradePuzzleSnapshot(offeredPuzzle, {
+      id: offeredPuzzleId,
+      userId: senderId,
+      userName: senderName,
+      title: puzzleOfferedTitle,
+    }),
+    puzzleTargetTitle,
+    puzzleOfferedTitle,
     status: 'accepted',
     read: false,
     createdAt,

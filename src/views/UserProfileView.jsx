@@ -6,11 +6,14 @@ import {
   Puzzle,
   Sparkles,
   Star,
+  X,
 } from 'lucide-react';
 import UserBadgesSection from '../components/UserBadgesSection';
 import UserTradePuzzlesGrid from '../components/UserTradePuzzlesGrid';
 import CompletedGallerySection from '../components/profile/CompletedGallerySection';
 import CompletedPuzzleModal from '../components/profile/CompletedPuzzleModal';
+import PuzzleDetailModal from '../components/PuzzleDetailModal';
+import useProfileGalleryScroll from '../hooks/useProfileGalleryScroll';
 
 function getInitials(name = '') {
   const parts = String(name).trim().split(/\s+/).filter(Boolean);
@@ -27,17 +30,48 @@ export default function UserProfileView({
   badgesCatalog = [],
   userBadges = {},
   currentUser,
+  favorites,
+  toggleFavorite,
   onBack,
-  onSelectPuzzle,
   onTrade,
+  onOpenUserProfile,
   t,
 }) {
   const [activeSection, setActiveSection] = useState('trade'); // 'trade' | 'completed'
   const [selectedCompletedPuzzle, setSelectedCompletedPuzzle] = useState(null);
+  const [selectedPuzzleDetail, setSelectedPuzzleDetail] = useState(null);
+  const [isAvatarOpen, setIsAvatarOpen] = useState(false);
+  const {
+    sectionTabsRef,
+    scrollSpacerRef,
+    scrollSpacerHeight,
+    requestScroll,
+  } = useProfileGalleryScroll(activeSection);
 
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [userId]);
+
+  useEffect(() => {
+    if (!isAvatarOpen) return undefined;
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') setIsAvatarOpen(false);
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isAvatarOpen]);
+
+  const handleSelectSection = (section) => {
+    setActiveSection(section);
+    requestScroll();
+  };
 
   const targetId = userId || currentUser?.id;
   const profileUser =
@@ -92,11 +126,18 @@ export default function UserProfileView({
       <div className="bg-white border border-[#E5E0F5] rounded-3xl p-5 sm:p-6 shadow-sm space-y-5 transition-all duration-300">
         <div className="flex flex-col sm:flex-row sm:items-center gap-4">
           {profileUser.avatar ? (
-            <img
-              src={profileUser.avatar}
-              alt={profileUser.name}
-              className="w-20 h-20 rounded-2xl object-cover border-2 border-[#E5E0F5] bg-[#F5F3FF] shrink-0 transition-transform duration-300 hover:scale-105"
-            />
+            <button
+              type="button"
+              onClick={() => setIsAvatarOpen(true)}
+              aria-label={t?.viewProfilePhoto || 'Ver foto de perfil ampliada'}
+              className="w-20 h-20 rounded-2xl shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#5B3DF5] focus-visible:ring-offset-2"
+            >
+              <img
+                src={profileUser.avatar}
+                alt={profileUser.name}
+                className="w-full h-full rounded-2xl object-cover border-2 border-[#E5E0F5] bg-[#F5F3FF] transition-transform duration-300 hover:scale-105"
+              />
+            </button>
           ) : (
             <div className="w-20 h-20 rounded-2xl bg-[#5B3DF5] text-white font-extrabold text-xl flex items-center justify-center border-2 border-[#E5E0F5] shrink-0 shadow-xs">
               {getInitials(profileUser.name)}
@@ -164,10 +205,15 @@ export default function UserProfileView({
       />
 
       {/* Selector de sección: Puzzles para intercambio vs Galería de armados */}
-      <div className="flex items-center gap-2">
+      <div
+        ref={sectionTabsRef}
+        data-testid="profile-gallery-tabs"
+        className="flex items-center gap-2"
+      >
         <button
           type="button"
-          onClick={() => setActiveSection('trade')}
+          aria-pressed={activeSection === 'trade'}
+          onClick={() => handleSelectSection('trade')}
           className={`flex-1 py-2.5 px-4 rounded-2xl font-bold text-xs transition-all duration-200 active:scale-95 flex items-center justify-center gap-2 border ${
             activeSection === 'trade'
               ? 'bg-[#5B3DF5] text-white border-[#5B3DF5] shadow-xs'
@@ -182,7 +228,8 @@ export default function UserProfileView({
 
         <button
           type="button"
-          onClick={() => setActiveSection('completed')}
+          aria-pressed={activeSection === 'completed'}
+          onClick={() => handleSelectSection('completed')}
           className={`flex-1 py-2.5 px-4 rounded-2xl font-bold text-xs transition-all duration-200 active:scale-95 flex items-center justify-center gap-2 border ${
             activeSection === 'completed'
               ? 'bg-[#5B3DF5] text-white border-[#5B3DF5] shadow-xs'
@@ -202,7 +249,7 @@ export default function UserProfileView({
           <UserTradePuzzlesGrid
             puzzles={userTradePuzzles}
             isOwnProfile={isOwnProfile}
-            onSelectPuzzle={onSelectPuzzle}
+            onSelectPuzzle={setSelectedPuzzleDetail}
             onTrade={onTrade}
             t={t}
           />
@@ -212,7 +259,6 @@ export default function UserProfileView({
             completedPuzzles={completedPuzzles}
             onSelectPuzzle={setSelectedCompletedPuzzle}
             allowUpload={false}
-            defaultOpen={true}
             t={t}
           />
         )}
@@ -224,6 +270,56 @@ export default function UserProfileView({
         onClose={() => setSelectedCompletedPuzzle(null)}
         t={t}
       />
+
+      {selectedPuzzleDetail && (
+        <PuzzleDetailModal
+          key={selectedPuzzleDetail.id}
+          puzzle={selectedPuzzleDetail}
+          currentUser={currentUser}
+          users={users}
+          favorites={favorites}
+          toggleFavorite={toggleFavorite}
+          onClose={() => setSelectedPuzzleDetail(null)}
+          onTrade={onTrade}
+          onOpenUserProfile={onOpenUserProfile}
+          t={t}
+        />
+      )}
+
+      {scrollSpacerHeight > 0 && (
+        <div
+          ref={scrollSpacerRef}
+          data-testid="profile-scroll-spacer"
+          aria-hidden="true"
+          className="!mt-0"
+          style={{ height: `${scrollSpacerHeight}px` }}
+        />
+      )}
+
+      {isAvatarOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={t?.viewProfilePhoto || 'Foto de perfil'}
+          onClick={() => setIsAvatarOpen(false)}
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-[#18181B]/80 backdrop-blur-xs p-4 animate-fade-in"
+        >
+          <button
+            type="button"
+            onClick={() => setIsAvatarOpen(false)}
+            aria-label={t?.closeModal || 'Cerrar'}
+            className="absolute top-4 right-4 rounded-full bg-white/95 p-2 text-[#18181B] shadow-lg"
+          >
+            <X className="h-5 w-5" />
+          </button>
+          <img
+            src={profileUser.avatar}
+            alt={profileUser.name}
+            onClick={(event) => event.stopPropagation()}
+            className="max-h-[85vh] max-w-[90vw] rounded-2xl object-contain shadow-2xl"
+          />
+        </div>
+      )}
     </div>
   );
 }

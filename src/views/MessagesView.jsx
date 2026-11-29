@@ -4,6 +4,7 @@ import {
   MessageSquare,
   ArrowLeft,
   Send,
+  Smile,
   ChevronRight,
   CheckCircle2,
   Clock,
@@ -17,6 +18,7 @@ import {
 import { db } from '../firebase/config';
 import { INITIAL_USERS } from '../data/mockUsers';
 import { isFirestoreDocId } from '../utils/firestoreIdHelpers';
+import PuzzleDetailModal from '../components/PuzzleDetailModal';
 
 const FALLBACK_AVATAR_IMG =
   'data:image/svg+xml;utf8,' +
@@ -30,6 +32,7 @@ const REPORT_REASONS = [
   { id: 'puzzle_mismatch', defaultLabel: 'Información engañosa sobre el puzzle' },
   { id: 'other', defaultLabel: 'Otro motivo' },
 ];
+const CHAT_EMOJIS = ['😀', '😂', '🥰', '😍', '👍', '❤️', '🎉', '😅', '🤝', '🧩', '🙏', '😊'];
 
 function getCurrentTimestamp() {
   return Date.now();
@@ -51,6 +54,37 @@ function formatMessageTime(sentAt, lang) {
     hour: '2-digit',
     minute: '2-digit',
   }).format(date);
+}
+
+function mergeTradePuzzleDetails(livePuzzle, snapshot, defaults) {
+  const getImages = (puzzle) => {
+    const images = Array.isArray(puzzle?.images)
+      ? puzzle.images.filter((image) => typeof image === 'string' && image.trim())
+      : [];
+    if (images.length > 0) return images;
+    return typeof puzzle?.image === 'string' && puzzle.image.trim()
+      ? [puzzle.image]
+      : [];
+  };
+  const imageSource = getImages(livePuzzle);
+  const resolvedImages =
+    imageSource.length > 0 ? imageSource : getImages(snapshot);
+
+  return {
+    ...(snapshot || {}),
+    ...(livePuzzle || {}),
+    id: livePuzzle?.id || snapshot?.id || defaults.id,
+    userId: livePuzzle?.userId || snapshot?.userId || defaults.userId,
+    userName: livePuzzle?.userName || snapshot?.userName || defaults.userName,
+    title: livePuzzle?.title || snapshot?.title || defaults.title,
+    pieces: livePuzzle?.pieces ?? snapshot?.pieces ?? 0,
+    images: resolvedImages,
+    image: resolvedImages[0] || '',
+    status: livePuzzle?.status || snapshot?.status || 'Disponible',
+    description:
+      livePuzzle?.description || snapshot?.description || '',
+    city: livePuzzle?.city || snapshot?.city || '',
+  };
 }
 
 function CounterpartAvatar({ name, avatar }) {
@@ -81,6 +115,7 @@ export default function MessagesView({
   proposals = [],
   setProposals,
   currentUser,
+  puzzles = [],
   users = INITIAL_USERS,
   blockedUserIds = [],
   selectedProposalId = null,
@@ -98,9 +133,11 @@ export default function MessagesView({
   const [isSendingMessage, setIsSendingMessage] = useState(false);
   const [isConfirmingTrade, setIsConfirmingTrade] = useState(false);
   const [isDeletingChat, setIsDeletingChat] = useState(false);
+  const [isEmojiPickerOpen, setIsEmojiPickerOpen] = useState(false);
   const [messageError, setMessageError] = useState('');
   const [localBlockedIds, setLocalBlockedIds] = useState([]);
   const [moderationForm, setModerationForm] = useState(null);
+  const [selectedChatPuzzle, setSelectedChatPuzzle] = useState(null);
   const chatMessageInputRef = useRef(null);
   const messagesEndRef = useRef(null);
   const lastHandledSelectedIdRef = useRef(selectedProposalId || null);
@@ -142,6 +179,7 @@ export default function MessagesView({
     ) {
       lastHandledSelectedIdRef.current = selectedProposalId;
       setModerationForm(null);
+      setSelectedChatPuzzle(null);
       setActiveChatId(selectedProposalId);
     }
   }, [selectedProposalId]);
@@ -155,6 +193,7 @@ export default function MessagesView({
   const handleBackToList = () => {
     setActiveChatId(null);
     setModerationForm(null);
+    setSelectedChatPuzzle(null);
     lastHandledSelectedIdRef.current = null;
     onClearSelectedProposal?.();
   };
@@ -162,6 +201,7 @@ export default function MessagesView({
   const handleSelectChat = (proposalId) => {
     lastHandledSelectedIdRef.current = proposalId;
     setModerationForm(null);
+    setSelectedChatPuzzle(null);
     setActiveChatId(proposalId);
   };
 
@@ -259,13 +299,13 @@ export default function MessagesView({
       : prop.senderName || matchedUser?.name || 'Usuario';
 
     const avatar = sentByMe
-      ? prop.receiverAvatar ||
-        matchedUser?.avatar ||
+      ? matchedUser?.avatar ||
         matchedUser?.photo ||
+        prop.receiverAvatar ||
         ''
-      : prop.senderAvatar ||
-        matchedUser?.avatar ||
+      : matchedUser?.avatar ||
         matchedUser?.photo ||
+        prop.senderAvatar ||
         '';
 
     return {
@@ -307,6 +347,64 @@ export default function MessagesView({
 
   const activeCounterpart = activeChat ? getCounterpartInfo(activeChat) : null;
   const isCounterpartBlocked = Boolean(activeChat && isProposalBlocked(activeChat));
+  const isCurrentUserTradeSender =
+    Boolean(currentUser?.id && activeChat?.senderId === currentUser.id);
+  const requestedPuzzleSnapshot =
+    activeChat?.requestedPuzzleSnapshot || activeChat?.requestedPuzzle || null;
+  const offeredPuzzleSnapshot =
+    activeChat?.offeredPuzzleSnapshot || activeChat?.offeredPuzzle || null;
+  const requestedPuzzleId =
+    activeChat?.requestedPuzzleId || requestedPuzzleSnapshot?.id || null;
+  const offeredPuzzleId =
+    activeChat?.offeredPuzzleId || offeredPuzzleSnapshot?.id || null;
+  const requestedPuzzleTitle =
+    activeChat?.puzzleTargetTitle ||
+    requestedPuzzleSnapshot?.title ||
+    t?.requestedPuzzle ||
+    'Rompecabezas solicitado';
+  const offeredPuzzleTitle =
+    activeChat?.puzzleOfferedTitle ||
+    offeredPuzzleSnapshot?.title ||
+    t?.offeredPuzzle ||
+    'Rompecabezas ofrecido';
+  const chatPuzzleCards = activeChat
+    ? [
+        {
+          key: 'requested',
+          label: isCurrentUserTradeSender
+            ? t?.requestedPuzzle || 'Pedís'
+            : t?.yourPuzzle || 'Tu rompecabezas',
+          puzzle: mergeTradePuzzleDetails(
+            puzzles.find((puzzle) => puzzle.id === requestedPuzzleId),
+            requestedPuzzleSnapshot,
+            {
+              id: requestedPuzzleId,
+              userId: activeChat.receiverId || activeChat.targetOwnerId,
+              userName: activeChat.receiverName || activeChat.targetOwnerName,
+              title: requestedPuzzleTitle,
+            }
+          ),
+          title: requestedPuzzleTitle,
+        },
+        {
+          key: 'offered',
+          label: isCurrentUserTradeSender
+            ? t?.yourOfferedPuzzle || 'Ofrecés'
+            : t?.offeredPuzzle || 'Te ofrece a cambio',
+          puzzle: mergeTradePuzzleDetails(
+            puzzles.find((puzzle) => puzzle.id === offeredPuzzleId),
+            offeredPuzzleSnapshot,
+            {
+              id: offeredPuzzleId,
+              userId: activeChat.senderId,
+              userName: activeChat.senderName,
+              title: offeredPuzzleTitle,
+            }
+          ),
+          title: offeredPuzzleTitle,
+        },
+      ]
+    : [];
 
   const handleHideChat = async () => {
     if (
@@ -360,6 +458,29 @@ export default function MessagesView({
     }
   }, [activeChatId, isCounterpartBlocked, isPersistedChat]);
 
+  const insertChatEmoji = (emoji) => {
+    const input = chatMessageInputRef.current;
+    const start = input?.selectionStart ?? chatMessageInput.length;
+    const end = input?.selectionEnd ?? start;
+    const nextValue =
+      chatMessageInput.slice(0, start) + emoji + chatMessageInput.slice(end);
+
+    setChatMessageInput(nextValue);
+    setMessageError('');
+    setIsEmojiPickerOpen(false);
+
+    const focusInput = () => {
+      input?.focus();
+      const cursorPosition = start + emoji.length;
+      input?.setSelectionRange(cursorPosition, cursorPosition);
+    };
+    if (typeof window.requestAnimationFrame === 'function') {
+      window.requestAnimationFrame(focusInput);
+    } else {
+      focusInput();
+    }
+  };
+
   const sendChatMessage = async (e) => {
     e.preventDefault();
     if (
@@ -389,6 +510,12 @@ export default function MessagesView({
       [currentUser.id]: true,
       ...(counterpartId ? { [counterpartId]: false } : {}),
     };
+    const shouldUnhideCounterpart = Boolean(
+      counterpartId && activeChat.hiddenBy?.[counterpartId]
+    );
+    const hiddenBy = shouldUnhideCounterpart
+      ? { ...activeChat.hiddenBy, [counterpartId]: false }
+      : activeChat.hiddenBy;
     setMessageError('');
     setIsSendingMessage(true);
     setChatMessageInput('');
@@ -397,17 +524,31 @@ export default function MessagesView({
       await updateDoc(doc(db, 'proposals', activeChat.id), {
         messages: nextMessages,
         readBy,
+        ...(shouldUnhideCounterpart ? { hiddenBy } : {}),
       });
       setProposals((prev) =>
         prev.map((proposal) =>
-          proposal.id === activeChat.id ? { ...proposal, messages: nextMessages, readBy } : proposal
+          proposal.id === activeChat.id
+            ? {
+                ...proposal,
+                messages: nextMessages,
+                readBy,
+                ...(shouldUnhideCounterpart ? { hiddenBy } : {}),
+              }
+            : proposal
         )
       );
     } catch (error) {
       console.error('Error guardando mensaje en Firestore:', error);
       setChatMessageInput((currentInput) => currentInput || messageText);
       setMessageError(
-        t?.messageSendError || 'No se pudo enviar el mensaje. Intentá nuevamente.'
+        shouldUnhideCounterpart &&
+          (error?.code === 'permission-denied' ||
+            error?.code === 'firestore/permission-denied')
+          ? t?.chatReopenPermissionError ||
+              'No se pudo reabrir el chat. Actualizá las reglas de Firestore para permitirlo.'
+          : t?.messageSendError ||
+              'No se pudo enviar el mensaje. Intentá nuevamente.'
       );
       chatMessageInputRef.current?.focus();
     } finally {
@@ -432,7 +573,10 @@ export default function MessagesView({
     const counterpartId = counterpart.id;
     const prevConfirmations = activeChat.confirmations || {};
     const alreadyConfirmedByMe = Boolean(prevConfirmations[currentUser.id]);
-    if (alreadyConfirmedByMe) return;
+    if (alreadyConfirmedByMe) {
+      setIsConfirmingTrade(false);
+      return;
+    }
 
     const wasAlreadyCompleted =
       activeChat.status === 'completed' || activeChat.status === 'confirmed';
@@ -461,6 +605,17 @@ export default function MessagesView({
       time: t?.justNow || 'Hace un momento',
       sentAt: getCurrentTimestamp(),
     };
+    const readBy = {
+      ...activeChat.readBy,
+      [currentUser.id]: true,
+      ...(counterpartId ? { [counterpartId]: false } : {}),
+    };
+    const shouldUnhideCounterpart = Boolean(
+      counterpartId && activeChat.hiddenBy?.[counterpartId]
+    );
+    const hiddenBy = shouldUnhideCounterpart
+      ? { ...activeChat.hiddenBy, [counterpartId]: false }
+      : activeChat.hiddenBy;
 
     const nextProposal = {
       ...activeChat,
@@ -468,6 +623,8 @@ export default function MessagesView({
       status: bothConfirmed ? 'completed' : activeChat.status || 'accepted',
       completedAt: bothConfirmed ? getCurrentTimestamp() : activeChat.completedAt,
       messages: [...(activeChat.messages || []), confirmationMsg],
+      readBy,
+      ...(shouldUnhideCounterpart ? { hiddenBy } : {}),
     };
 
     try {
@@ -475,6 +632,8 @@ export default function MessagesView({
         await updateDoc(doc(db, 'proposals', activeChat.id), {
           confirmations: nextConfirmations,
           messages: nextProposal.messages,
+          readBy,
+          ...(shouldUnhideCounterpart ? { hiddenBy } : {}),
           ...(bothConfirmed
             ? {
                 status: 'completed',
@@ -496,8 +655,13 @@ export default function MessagesView({
     } catch (error) {
       console.error('Error guardando confirmación de intercambio:', error);
       setMessageError(
-        t?.tradeConfirmError ||
-          'No se pudo guardar la confirmación del intercambio. Intentá nuevamente.'
+        shouldUnhideCounterpart &&
+          (error?.code === 'permission-denied' ||
+            error?.code === 'firestore/permission-denied')
+          ? t?.chatReopenPermissionError ||
+              'No se pudo reabrir el chat. Actualizá las reglas de Firestore para permitirlo.'
+          : t?.tradeConfirmError ||
+              'No se pudo guardar la confirmación del intercambio. Intentá nuevamente.'
       );
     } finally {
       setIsConfirmingTrade(false);
@@ -681,6 +845,8 @@ const handleConfirmBlockUser = () => {
     activeChat?.status === 'completed' ||
     activeChat?.status === 'confirmed' ||
     (myConfirmed && counterpartConfirmed);
+  const counterpartNeedsConfirmation =
+    counterpartConfirmed && !myConfirmed && !isTradeCompleted;
 
   const getHeaderStatusBadge = (prop) => {
     const propMyConfirmed = Boolean(currentUser?.id && prop.confirmations?.[currentUser.id]);
@@ -789,6 +955,7 @@ const handleConfirmBlockUser = () => {
       </h2>
 
       {activeChat ? (
+        <>
         <div className="bg-white border border-[#E5E0F5] rounded-3xl flex flex-col h-[calc(100dvh-17rem)] min-h-[16rem] sm:h-[calc(100dvh-14rem)] sm:min-h-[20rem] shadow-sm overflow-hidden animate-modal-pop">
           {/* Cabecera del chat */}
           <div className="p-4 border-b border-[#E5E0F5] flex items-center justify-between gap-2 bg-[#F5F3FF]">
@@ -891,6 +1058,49 @@ const handleConfirmBlockUser = () => {
                 {headerBadge?.label}
               </span>
             </div>
+          </div>
+
+          {/* Resumen de los puzzles vinculados al chat */}
+          <div
+            role="group"
+            aria-label={t?.tradePuzzlesInChat || 'Rompecabezas del intercambio'}
+            className="grid grid-cols-2 gap-2 px-3 py-2 border-b border-[#E5E0F5] bg-white"
+          >
+            {chatPuzzleCards.map(({ key, label, puzzle, title }) => {
+              const image =
+                puzzle?.images?.[0] || puzzle?.image || '';
+              const puzzleTitle = puzzle?.title || title;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  aria-label={`${label}: ${puzzleTitle}. ${t?.viewPuzzleDetails || 'Ver detalles'}`}
+                  onClick={() => setSelectedChatPuzzle(puzzle)}
+                  className="flex items-center gap-2 min-w-0 rounded-2xl border border-[#E5E0F5] bg-[#F5F3FF]/60 p-2 text-left transition-colors hover:bg-[#EBE7FF] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#5B3DF5]"
+                >
+                  {image ? (
+                    <img
+                      src={image}
+                      alt={puzzleTitle}
+                      className="w-12 h-12 rounded-xl object-cover shrink-0 bg-white"
+                    />
+                  ) : (
+                    <div className="w-12 h-12 rounded-xl bg-white border border-[#E5E0F5] flex items-center justify-center shrink-0">
+                      <MessageSquare className="w-4 h-4 text-[#6B7280]" />
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <p className="text-[10px] uppercase tracking-wide font-bold text-[#6B7280] truncate">
+                      {label}
+                    </p>
+                    <p className="text-xs font-bold text-[#18181B] line-clamp-2">
+                      {puzzleTitle}
+                    </p>
+                  </div>
+                  <ChevronRight className="w-4 h-4 text-[#6B7280] shrink-0" />
+                </button>
+              );
+            })}
           </div>
 
           {/* Panel inline de Reportar o Bloquear */}
@@ -996,7 +1206,15 @@ const handleConfirmBlockUser = () => {
 
           {/* Barra de confirmación bilateral del intercambio */}
           {activeChat.status !== 'pending' && (
-            <div className="px-4 py-3 bg-[#F5F3FF]/70 border-b border-[#E5E0F5] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div
+              role={counterpartNeedsConfirmation ? 'status' : undefined}
+              aria-live={counterpartNeedsConfirmation ? 'polite' : undefined}
+              className={`px-4 py-3 border-b border-[#E5E0F5] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
+                counterpartNeedsConfirmation
+                  ? 'bg-[#EBE7FF] border-l-4 border-l-[#5B3DF5]'
+                  : 'bg-[#F5F3FF]/70'
+              }`}
+            >
               <div className="space-y-0.5 min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="text-[11px] font-extrabold text-[#18181B]">
@@ -1091,6 +1309,38 @@ const handleConfirmBlockUser = () => {
 
           {/* Input para enviar mensaje */}
           <form onSubmit={sendChatMessage} className="shrink-0 p-3 border-t border-[#E5E0F5] flex gap-2 bg-[#F5F3FF]">
+            <div className="relative shrink-0">
+              <button
+                type="button"
+                aria-label={t?.emojiPicker || 'Emojis'}
+                aria-expanded={isEmojiPickerOpen}
+                aria-controls="chat-emoji-picker"
+                disabled={isCounterpartBlocked || !isPersistedChat}
+                onClick={() => setIsEmojiPickerOpen((open) => !open)}
+                className="bg-white hover:bg-[#EBE7FF] disabled:bg-[#F5F3FF] border border-[#E5E0F5] text-[#5B3DF5] disabled:text-[#6B7280]/60 p-3 rounded-2xl transition-all duration-200 shrink-0"
+              >
+                <Smile className="w-4 h-4" />
+              </button>
+              {isEmojiPickerOpen && (
+                <div
+                  id="chat-emoji-picker"
+                  aria-label={t?.emojiPicker || 'Emojis'}
+                  className="absolute bottom-full left-0 mb-2 z-20 grid grid-cols-6 gap-1 w-52 p-2 bg-white border border-[#E5E0F5] rounded-2xl shadow-lg"
+                >
+                  {CHAT_EMOJIS.map((emoji) => (
+                    <button
+                      key={emoji}
+                      type="button"
+                      aria-label={`${t?.insertEmoji || 'Insertar emoji'} ${emoji}`}
+                      onClick={() => insertChatEmoji(emoji)}
+                      className="w-7 h-7 rounded-lg hover:bg-[#F5F3FF] text-base transition-colors"
+                    >
+                      {emoji}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
             <input
               ref={chatMessageInputRef}
               type="text"
@@ -1124,6 +1374,19 @@ const handleConfirmBlockUser = () => {
             </p>
           )}
         </div>
+        {selectedChatPuzzle && (
+          <PuzzleDetailModal
+            key={selectedChatPuzzle.id}
+            puzzle={selectedChatPuzzle}
+            currentUser={currentUser}
+            users={users}
+            readOnly
+            onClose={() => setSelectedChatPuzzle(null)}
+            onOpenUserProfile={onOpenUserProfile}
+            t={t}
+          />
+        )}
+        </>
       ) : (
         <div className="space-y-5">
           {/* Conversaciones activas */}
