@@ -78,6 +78,12 @@ Para revisarlas y desplegarlas:
 firebase deploy --only firestore:rules,storage --project <project-id>
 ```
 
+Para que el navegador pueda preparar fotos de Storage para compartirlas:
+
+```bash
+gcloud storage buckets update gs://finito-app-f3a4c.firebasestorage.app --cors-file=storage.cors.json
+```
+
 ## Arquitectura
 
 - `src/views`: vistas principales.
