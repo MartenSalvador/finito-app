@@ -1,15 +1,13 @@
 import { useState } from 'react';
 import {
-  Check,
   ChevronDown,
   ChevronUp,
   Edit3,
   PlusCircle,
   Puzzle,
-  Share2,
   Trash2,
 } from 'lucide-react';
-import InstagramStoryShareButton from '../InstagramStoryShareButton';
+import PuzzleShareButton from '../PuzzleShareButton';
 
 export default function ProfilePublicationsSection({
   myPuzzles = [],
@@ -20,41 +18,6 @@ export default function ProfilePublicationsSection({
   t,
 }) {
   const [isOpen, setIsOpen] = useState(false);
-  const [copiedId, setCopiedId] = useState(null);
-
-  const handleShare = async (e, puzzle) => {
-    e.stopPropagation();
-
-    const shareUrl = window.location.href;
-    const piecesText = puzzle.pieces ? ` (${puzzle.pieces} ${t?.pieces || 'piezas'})` : '';
-    const titleText = puzzle.title || 'Puzzle';
-    const shareText =
-      t?.sharePuzzleText?.replace('{title}', `${titleText}${piecesText}`) ||
-      `¡Mirá este puzzle disponible para intercambio en Finito: ${titleText}${piecesText}!`;
-
-    if (navigator.share) {
-      try {
-        await navigator.share({
-          title: titleText,
-          text: shareText,
-          url: shareUrl,
-        });
-        return;
-      } catch (err) {
-        if (err?.name === 'AbortError') return;
-      }
-    }
-
-    try {
-      await navigator.clipboard?.writeText(`${shareText} ${shareUrl}`);
-      setCopiedId(puzzle.id);
-      setTimeout(() => {
-        setCopiedId((prev) => (prev === puzzle.id ? null : prev));
-      }, 2000);
-    } catch (err) {
-      console.error('No se pudo copiar el enlace:', err);
-    }
-  };
 
   return (
     <div className="bg-white border border-[#E5E0F5] shadow-2xs rounded-3xl overflow-hidden transition-all duration-300">
@@ -95,7 +58,6 @@ export default function ProfilePublicationsSection({
           ) : (
             myPuzzles.map((p) => {
               const currentImg = (p.images && p.images[0]) || p.image;
-              const isCopied = copiedId === p.id;
               const piecesText = p.pieces
                 ? ` (${p.pieces} ${t?.pieces || 'piezas'})`
                 : '';
@@ -138,29 +100,13 @@ export default function ProfilePublicationsSection({
                     className="flex items-center gap-1.5 shrink-0"
                     onClick={(e) => e.stopPropagation()}
                   >
-                    <InstagramStoryShareButton
+                    <PuzzleShareButton
                       imageUrl={currentImg}
                       title={p.title}
                       text={storyText}
                       t={t}
                       compact
                     />
-                    <button
-                      type="button"
-                      onClick={(e) => handleShare(e, p)}
-                      className={`p-2 rounded-2xl border transition-all duration-200 active:scale-90 ${
-                        isCopied
-                          ? 'bg-[#5B3DF5] text-white border-[#5B3DF5]'
-                          : 'bg-white hover:bg-[#EBE7FF] text-[#5B3DF5] border-[#E5E0F5]'
-                      }`}
-                      title={isCopied ? t?.linkCopied || 'Enlace copiado' : t?.share || 'Compartir'}
-                    >
-                      {isCopied ? (
-                        <Check className="w-3.5 h-3.5" />
-                      ) : (
-                        <Share2 className="w-3.5 h-3.5" />
-                      )}
-                    </button>
 
                     <button
                       type="button"

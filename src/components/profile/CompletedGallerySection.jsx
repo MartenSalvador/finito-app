@@ -2,13 +2,12 @@ import { useEffect, useState } from 'react';
 import {
   Check,
   Plus,
-  Share2,
   Trash2,
   Upload,
   X,
   Loader2,
 } from 'lucide-react';
-import InstagramStoryShareButton from '../InstagramStoryShareButton';
+import PuzzleShareButton from '../PuzzleShareButton';
 
 export default function CompletedGallerySection({
   userId,
@@ -22,7 +21,6 @@ export default function CompletedGallerySection({
   const myCompletedPuzzles = completedPuzzles.filter((cp) => cp.userId === userId);
 
   const [showUploadForm, setShowUploadForm] = useState(false);
-  const [copiedId, setCopiedId] = useState(null);
   const [isSaving, setIsSaving] = useState(false);
   const [submitError, setSubmitError] = useState('');
   const [form, setForm] = useState({
@@ -51,39 +49,6 @@ export default function CompletedGallerySection({
       imageFile: file,
     }));
     e.target.value = '';
-  };
-
-  const handleShare = async (e, item) => {
-    e.stopPropagation();
-
-    const shareUrl = window.location.href;
-    const piecesText = item.pieces ? ` (${item.pieces} ${t?.pieces || 'piezas'})` : '';
-    const shareText =
-      t?.shareCompletedText?.replace('{title}', `${item.title}${piecesText}`) ||
-      `¡Mirá este puzzle que armé en Finito: ${item.title}${piecesText}!`;
-
-    if (navigator.share) {
-      try {
-        await navigator.share({
-          title: item.title || 'Finito',
-          text: shareText,
-          url: shareUrl,
-        });
-        return;
-      } catch (err) {
-        if (err?.name === 'AbortError') return;
-      }
-    }
-
-    try {
-      await navigator.clipboard?.writeText(`${shareText} ${shareUrl}`);
-      setCopiedId(item.id);
-      setTimeout(() => {
-        setCopiedId((prev) => (prev === item.id ? null : prev));
-      }, 2000);
-    } catch (err) {
-      console.error('No se pudo copiar el enlace:', err);
-    }
   };
 
   const handleSubmit = async (e) => {
@@ -251,7 +216,6 @@ export default function CompletedGallerySection({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 animate-fade-in">
           {myCompletedPuzzles.map((item) => {
             const imgSrc = item.image || item.images?.[0];
-            const isCopied = copiedId === item.id;
 
             return (
               <div
@@ -277,34 +241,15 @@ export default function CompletedGallerySection({
                       {item.title}
                     </h3>
                     <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        type="button"
-                        onClick={(e) => handleShare(e, item)}
-                        title={isCopied ? t?.linkCopied || 'Enlace copiado' : t?.share || 'Compartir'}
-                        className={`p-1 rounded-lg transition-all duration-200 active:scale-90 inline-flex items-center gap-1 text-[10px] font-bold ${
-                          isCopied
-                            ? 'bg-[#5B3DF5] text-white'
-                            : 'text-[#6B7280] hover:text-[#5B3DF5] hover:bg-white'
-                        }`}
-                      >
-                        {isCopied ? (
-                          <>
-                            <Check className="w-3 h-3" />
-                            <span>{t?.copied || 'Copiado'}</span>
-                          </>
-                        ) : (
-                          <Share2 className="w-3.5 h-3.5" />
+                      <PuzzleShareButton
+                        imageUrl={imgSrc}
+                        title={item.title}
+                        text={t?.shareCompletedText?.replace(
+                          '{title}',
+                          item.title || 'Puzzle'
                         )}
-                      </button>
-                      <InstagramStoryShareButton
-                          imageUrl={imgSrc}
-                          title={item.title}
-                          text={t?.shareCompletedText?.replace(
-                            '{title}',
-                            item.title || 'Puzzle'
-                          )}
-                          t={t}
-                          compact
+                        t={t}
+                        compact
                       />
 
                       {onDeleteCompletedPuzzle && (

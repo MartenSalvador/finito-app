@@ -80,7 +80,15 @@ describe('CompletedGallerySection', () => {
 
     expect(screen.getByText('Puzzle terminado')).toBeTruthy();
     expect(screen.getByRole('img', { name: 'Puzzle terminado' })).toBeTruthy();
-    expect(screen.getByLabelText('Historia IG')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Compartir' })).toBeTruthy();
+    expect(
+      screen.queryByRole('button', { name: 'Historia de Instagram' })
+    ).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Compartir' }));
+    expect(
+      screen.getByRole('button', { name: 'Historia de Instagram' })
+    ).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Compartir enlace' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Puzzles armados/i })).toBeNull();
   });
 

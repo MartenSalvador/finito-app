@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import PuzzleDetailModal from './PuzzleDetailModal';
 
@@ -41,8 +41,11 @@ describe('PuzzleDetailModal profile context', () => {
     );
 
     expect(screen.getByText('Complete (no missing pieces)')).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: 'Compartir' })).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Compartir' }));
     expect(
-      screen.getByRole('button', { name: 'Historia IG' })
+      screen.getByRole('button', { name: 'Historia de Instagram' })
     ).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Compartir enlace' })).toBeTruthy();
   });
 });
