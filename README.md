@@ -21,7 +21,6 @@ VITE_FIREBASE_STORAGE_BUCKET=
 VITE_FIREBASE_MESSAGING_SENDER_ID=
 VITE_FIREBASE_APP_ID=
 VITE_FIREBASE_MEASUREMENT_ID=
-VITE_FIREBASE_APPCHECK_SITE_KEY=
 ```
 
 ## Scripts
@@ -80,13 +79,10 @@ la version de terminos; la fecha es una autodeclaracion, no una verificacion de
 identidad. Al cambiar los textos legales, actualizar juntos
 `src/utils/legalVersion.js` y `firestore.rules`.
 
-App Check usa Google Cloud Fraud Defense con una clave web de reCAPTCHA
-Enterprise basada en puntuacion. Crea una clave de tipo Web en el proyecto
-correcto, agrega los dominios de produccion y deja desactivado el desafio de
-casilla. Registra esa clave en Firebase App Check con Fraud Defense y configúrala
-como `VITE_FIREBASE_APPCHECK_SITE_KEY`; es una clave publica. No uses ni publiques
-la clave secreta de reCAPTCHA Classic. Revisa las metricas de trafico despues de
-desplegar y solo entonces activa enforcement para Firestore y Storage.
+Firebase App Check está desactivado en el cliente y su enforcement sigue apagado
+para Firestore y Storage. Antes de reactivarlo, revisa las tarifas vigentes de
+Fraud Defense y define límites efectivos de gasto; las alertas de presupuesto
+solo notifican y no detienen el consumo.
 
 ### Migrar datos existentes y habilitar administracion
 

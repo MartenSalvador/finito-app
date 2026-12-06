@@ -1,8 +1,4 @@
 import { initializeApp } from 'firebase/app';
-import {
-  initializeAppCheck,
-  ReCaptchaEnterpriseProvider,
-} from 'firebase/app-check';
 import { connectAuthEmulator, getAuth } from 'firebase/auth';
 import { connectFirestoreEmulator, getFirestore } from 'firebase/firestore';
 
@@ -20,27 +16,8 @@ const app = initializeApp(firebaseConfig);
 const useFirebaseEmulators =
   import.meta.env.DEV && import.meta.env.VITE_USE_FIREBASE_EMULATORS === 'true';
 
-let appCheckInstance = null;
-const appCheckSiteKey = import.meta.env.VITE_FIREBASE_APPCHECK_SITE_KEY;
-
-if (!useFirebaseEmulators && appCheckSiteKey) {
-  try {
-    appCheckInstance = initializeAppCheck(app, {
-      provider: new ReCaptchaEnterpriseProvider(appCheckSiteKey),
-      isTokenAutoRefreshEnabled: true,
-    });
-  } catch (error) {
-    console.error('Error inicializando Firebase App Check:', error);
-  }
-} else if (import.meta.env.PROD && !useFirebaseEmulators) {
-  console.error(
-    'Firebase App Check no está inicializado: falta VITE_FIREBASE_APPCHECK_SITE_KEY.'
-  );
-}
-
 export const auth = getAuth(app);
 export const db = getFirestore(app);
-export const appCheck = appCheckInstance;
 
 if (useFirebaseEmulators) {
   connectAuthEmulator(auth, 'http://127.0.0.1:9099', {
