@@ -45,6 +45,7 @@ primero sigue el orden de migracion indicado en la seccion Firebase:
 firebase login
 npm run build
 firebase deploy --only hosting --project finito-app-f3a4c
+firebase deploy --only firestore:indexes --project finito-app-f3a4c
 ```
 
 El archivo `.env.local` debe estar presente al ejecutar el build para que Vite
@@ -89,6 +90,7 @@ puedan escribirse en la subcoleccion:
 
 ```powershell
 firebase deploy --only firestore:rules --project finito-app-f3a4c
+firebase deploy --only firestore:indexes --project finito-app-f3a4c
 npm run build
 firebase deploy --only hosting --project finito-app-f3a4c
 ```
@@ -129,6 +131,7 @@ Para revisarlas y desplegarlas:
 
 ```bash
 firebase deploy --only firestore:rules,storage --project <project-id>
+firebase deploy --only firestore:indexes --project <project-id>
 ```
 
 Para que el navegador pueda preparar fotos de Storage para compartirlas:
