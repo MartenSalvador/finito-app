@@ -3,6 +3,7 @@ import { addDoc, collection, serverTimestamp } from 'firebase/firestore';
 import { ImagePlus, Loader2, Trash2, Upload } from 'lucide-react';
 import { db } from '../firebase/config';
 import { uploadImageFile } from '../utils/storageHelpers';
+import { roundPublicCoordinate } from '../utils/profileHelpers';
 
 const MAX_PHOTOS = 3;
 
@@ -117,9 +118,8 @@ export default function PublishView({ currentUser, addPuzzle, t }) {
         userId: currentUser.id,
         userName: currentUser.name,
         city: currentUser.city,
-        cp: currentUser.cp || '',
-        lat: currentUser.lat ?? 53.0526,
-        lon: currentUser.lon ?? 8.6293,
+        lat: roundPublicCoordinate(currentUser.lat ?? 53.0526),
+        lon: roundPublicCoordinate(currentUser.lon ?? 8.6293),
         distanceKm: 0,
         title: trimmedTitle,
         pieces: Number(newPieces),

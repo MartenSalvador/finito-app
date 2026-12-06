@@ -109,7 +109,6 @@ export default function UserProfileModal({
                 <MapPin className="w-3.5 h-3.5 text-[#5B3DF5] shrink-0" />
                 <span>
                   {displayCity}
-                  {user?.cp ? ` · CP ${user.cp}` : ''}
                 </span>
               </p>
             </div>

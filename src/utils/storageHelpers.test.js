@@ -3,30 +3,69 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const getDownloadURLMock = vi.hoisted(() => vi.fn());
 const refMock = vi.hoisted(() => vi.fn());
 const uploadBytesMock = vi.hoisted(() => vi.fn());
+const deleteObjectMock = vi.hoisted(() => vi.fn());
+const collectionMock = vi.hoisted(() => vi.fn());
+const docMock = vi.hoisted(() => vi.fn());
+const getDocMock = vi.hoisted(() => vi.fn());
+const getDocsMock = vi.hoisted(() => vi.fn());
+const queryMock = vi.hoisted(() => vi.fn());
+const whereMock = vi.hoisted(() => vi.fn());
+const storageMock = vi.hoisted(() => ({
+  app: { options: { storageBucket: 'test-bucket' } },
+}));
 let originalCanvasToBlob;
 
 vi.mock('firebase/storage', () => ({
+  deleteObject: deleteObjectMock,
   getDownloadURL: getDownloadURLMock,
   ref: refMock,
   uploadBytes: uploadBytesMock,
 }));
+vi.mock('firebase/firestore', () => ({
+  collection: collectionMock,
+  doc: docMock,
+  getDoc: getDocMock,
+  getDocs: getDocsMock,
+  query: queryMock,
+  where: whereMock,
+}));
 
 vi.mock('../firebase/config', () => ({
   auth: { currentUser: { uid: 'user-a' } },
-  storage: {},
+  db: {},
+  storage: storageMock,
 }));
 
-import { uploadImageFile } from './storageHelpers';
+import {
+  deleteStorageImagesIfUnreferenced,
+  uploadImageFile,
+} from './storageHelpers';
 
 describe('image storage uploads', () => {
   beforeEach(() => {
     originalCanvasToBlob = HTMLCanvasElement.prototype.toBlob;
     refMock.mockReset();
-    refMock.mockImplementation((_, path) => ({ fullPath: path }));
+    refMock.mockImplementation((_, path) => ({
+      fullPath: path.startsWith('https://')
+        ? 'users/user-a/avatar.jpg'
+        : path,
+    }));
     uploadBytesMock.mockReset();
     uploadBytesMock.mockResolvedValue();
     getDownloadURLMock.mockReset();
     getDownloadURLMock.mockResolvedValue('https://storage.example/image.jpg');
+    deleteObjectMock.mockReset().mockResolvedValue();
+    collectionMock.mockReset().mockImplementation((_, collectionName) => ({
+      collectionName,
+    }));
+    docMock.mockReset().mockReturnValue({});
+    getDocMock.mockReset().mockResolvedValue({ data: () => ({}) });
+    getDocsMock.mockReset().mockResolvedValue({ docs: [] });
+    queryMock.mockReset().mockImplementation((collection, ...constraints) => ({
+      collection,
+      constraints,
+    }));
+    whereMock.mockReset().mockImplementation((...args) => args);
   });
 
   afterEach(() => {
@@ -50,7 +89,7 @@ describe('image storage uploads', () => {
     );
 
     expect(refMock).toHaveBeenCalledWith(
-      {},
+      storageMock,
       expect.stringMatching(/^completedPuzzles\/user-a\/\d+_photo\.jpg$/)
     );
     expect(uploadBytesMock).toHaveBeenCalledWith(
@@ -111,7 +150,7 @@ describe('image storage uploads', () => {
     await uploadImageFile(file, 'users');
 
     expect(refMock).toHaveBeenCalledWith(
-      {},
+      storageMock,
       expect.stringMatching(/^users\/user-a\/\d+_avatar\.jpg$/)
     );
     expect(uploadBytesMock.mock.calls[0][1].type).toBe('image/jpeg');
@@ -141,10 +180,43 @@ describe('image storage uploads', () => {
     await uploadImageFile(file, 'puzzles');
 
     expect(refMock).toHaveBeenCalledWith(
-      {},
+      storageMock,
       expect.stringMatching(/^puzzles\/user-a\/\d+_puzzle\.jpg$/)
     );
     expect(uploadBytesMock.mock.calls[0][1].type).toBe('image/jpeg');
     expect(uploadBytesMock.mock.calls[0][1].size).toBeLessThan(5 * 1024 * 1024);
+  });
+
+  it('keeps an old profile photo referenced by a proposal snapshot', async () => {
+    const avatarUrl =
+      'https://firebasestorage.googleapis.com/v0/b/test-bucket/o/users%2Fuser-a%2Favatar.jpg?alt=media';
+    getDocsMock.mockImplementation(async ({ collection }) =>
+      collection.collectionName === 'proposals'
+        ? {
+            docs: [
+              {
+                data: () => ({
+                  requestedPuzzleSnapshot: { avatar: avatarUrl },
+                }),
+              },
+            ],
+          }
+        : { docs: [] }
+    );
+
+    await deleteStorageImagesIfUnreferenced('user-a', [avatarUrl]);
+
+    expect(deleteObjectMock).not.toHaveBeenCalled();
+  });
+
+  it('deletes an owned image after confirming it has no references', async () => {
+    const imageUrl =
+      'https://firebasestorage.googleapis.com/v0/b/test-bucket/o/users%2Fuser-a%2Favatar.jpg?alt=media';
+
+    await deleteStorageImagesIfUnreferenced('user-a', [imageUrl]);
+
+    expect(deleteObjectMock).toHaveBeenCalledWith(
+      expect.objectContaining({ fullPath: 'users/user-a/avatar.jpg' })
+    );
   });
 });

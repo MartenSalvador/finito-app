@@ -6,6 +6,7 @@ import {
   Upload,
   X,
   Loader2,
+  RefreshCw,
 } from 'lucide-react';
 import PuzzleShareButton from '../PuzzleShareButton';
 
@@ -15,6 +16,9 @@ export default function CompletedGallerySection({
   onAddCompletedPuzzle,
   onDeleteCompletedPuzzle,
   onSelectPuzzle,
+  onLoadMore,
+  hasMore = false,
+  isLoadingMore = false,
   allowUpload = true,
   t,
 }) {
@@ -23,6 +27,7 @@ export default function CompletedGallerySection({
   const [showUploadForm, setShowUploadForm] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [submitError, setSubmitError] = useState('');
+  const [loadError, setLoadError] = useState('');
   const [form, setForm] = useState({
     title: '',
     pieces: '',
@@ -83,6 +88,19 @@ export default function CompletedGallerySection({
       );
     } finally {
       setIsSaving(false);
+    }
+  };
+
+  const handleLoadMore = async () => {
+    setLoadError('');
+    try {
+      await onLoadMore?.();
+    } catch (error) {
+      setLoadError(
+        error?.message ||
+          t?.completedLoadMoreError ||
+          'No se pudieron cargar más rompecabezas terminados.'
+      );
     }
   };
 
@@ -276,6 +294,31 @@ export default function CompletedGallerySection({
               </div>
             );
           })}
+        </div>
+      )}
+
+      {loadError && (
+        <p role="alert" className="text-center text-xs text-red-700">
+          {loadError}
+        </p>
+      )}
+      {hasMore && (
+        <div className="flex justify-center">
+          <button
+            type="button"
+            onClick={handleLoadMore}
+            disabled={isLoadingMore}
+            className="inline-flex items-center gap-2 rounded-full border border-[#E5E0F5] bg-white px-5 py-2.5 text-xs font-bold text-[#5B3DF5] hover:bg-[#F5F3FF] disabled:opacity-60"
+          >
+            {isLoadingMore ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <RefreshCw className="h-4 w-4" />
+            )}
+            {isLoadingMore
+              ? t?.loading || 'Cargando...'
+              : t?.loadMore || 'Cargar más'}
+          </button>
         </div>
       )}
     </div>

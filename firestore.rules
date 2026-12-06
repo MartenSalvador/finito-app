@@ -6,6 +6,10 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function isAdmin() {
+      return signedIn() && request.auth.token.get('admin', false) == true;
+    }
+
     function isParticipant(data) {
       return signedIn()
         && (data.senderId == request.auth.uid
@@ -38,10 +42,114 @@ service cloud.firestore {
         ])
         && message.senderId == senderId
         && message.sender is string
+        && message.sender.size() > 0
+        && message.sender.size() <= 100
         && message.text is string
         && message.text.size() > 0
+        && message.text.size() <= 4000
         && message.time is string
+        && message.time.size() <= 40
         && (!message.keys().hasAny(['sentAt']) || message.sentAt is int);
+    }
+
+    function validPublicPuzzle(data, ownerId) {
+      return data.keys().hasOnly([
+          'userId',
+          'userName',
+          'city',
+          'lat',
+          'lon',
+          'distanceKm',
+          'title',
+          'pieces',
+          'status',
+          'images',
+          'image',
+          'description',
+          'createdAt'
+        ])
+        && data.keys().hasAll([
+          'userId',
+          'userName',
+          'city',
+          'lat',
+          'lon',
+          'title',
+          'pieces',
+          'status',
+          'images',
+          'image',
+          'description',
+          'createdAt'
+        ])
+        && data.userId == ownerId
+        && data.userName is string
+        && data.userName.size() > 0
+        && data.userName.size() <= 100
+        && data.city is string
+        && data.city.size() <= 100
+        && data.lat is number
+        && data.lat >= -90
+        && data.lat <= 90
+        && data.lon is number
+        && data.lon >= -180
+        && data.lon <= 180
+        && (!data.keys().hasAny(['distanceKm'])
+          || (data.distanceKm is number
+            && data.distanceKm >= 0
+            && data.distanceKm <= 20000))
+        && data.title is string
+        && data.title.size() > 0
+        && data.title.size() <= 200
+        && data.pieces is int
+        && data.pieces in [500, 1000, 1500, 2000]
+        && data.status is string
+        && data.status.size() > 0
+        && data.status.size() <= 40
+        && data.images is list
+        && data.images.size() > 0
+        && validPuzzleSnapshotImages(data.images)
+        && data.image is string
+        && data.image.size() <= 2048
+        && data.image == data.images[0]
+        && data.description is string
+        && data.description.size() <= 1000
+        && data.createdAt is timestamp;
+    }
+
+    function validCompletedPuzzle(data, ownerId) {
+      return data.keys().hasOnly([
+          'userId',
+          'title',
+          'pieces',
+          'image',
+          'completedAt',
+          'note',
+          'createdAt'
+        ])
+        && data.keys().hasAll([
+          'userId',
+          'title',
+          'pieces',
+          'image',
+          'completedAt',
+          'note',
+          'createdAt'
+        ])
+        && data.userId == ownerId
+        && data.title is string
+        && data.title.size() > 0
+        && data.title.size() <= 200
+        && data.pieces is int
+        && data.pieces >= 0
+        && data.pieces <= 100000
+        && data.image is string
+        && data.image.size() <= 2048
+        && data.completedAt is string
+        && data.completedAt.size() <= 20
+        && data.note is string
+        && data.note.size() <= 1000
+        && data.createdAt is timestamp;
     }
 
     function validPuzzleSnapshotImages(images) {
@@ -111,7 +219,8 @@ service cloud.firestore {
         && messages.size() <= 1
         && (messages.size() == 0
           ? true
-          : validMessage(messages[0], request.resource.data.senderId))
+          : validMessage(messages[0], request.resource.data.senderId)
+            && messages[0].sender == request.resource.data.senderName)
         && readBy is map
         && readBy.keys().hasOnly([request.auth.uid, request.resource.data.senderId])
         && readBy.get(request.auth.uid, false) == true
@@ -129,17 +238,6 @@ service cloud.firestore {
             request.resource.data.senderId
           ))
         && !request.resource.data.keys().hasAny(['hiddenBy']);
-    }
-
-    function validMessageAppend() {
-      return request.resource.data.messages is list
-        && resource.data.messages is list
-        && request.resource.data.messages.size() == resource.data.messages.size() + 1
-        && request.resource.data.messages.hasAll(resource.data.messages)
-        && validMessage(
-          request.resource.data.messages[request.resource.data.messages.size() - 1],
-          request.auth.uid
-        );
     }
 
     function validConfirmationsUpdate() {
@@ -249,7 +347,7 @@ service cloud.firestore {
         && readByChanges.hasOnly([request.auth.uid, otherUid])
         && request.resource.data.readBy[request.auth.uid] == true
         && (!readByChanges.hasAny([otherUid])
-          || (request.resource.data.diff(resource.data).affectedKeys().hasAny(['messages'])
+          || (request.resource.data.diff(resource.data).affectedKeys().hasAny(['lastMessage'])
             && request.resource.data.readBy[otherUid] == false));
     }
 
@@ -267,13 +365,48 @@ service cloud.firestore {
           || (hiddenByChanges.hasOnly([otherUid])
             && hiddenByChanges.hasAny([otherUid])
             && request.resource.data.hiddenBy.get(otherUid, false) == false
-            && validMessageAppend()));
+            && request.resource.data.diff(resource.data)
+              .affectedKeys().hasAny(['lastMessage'])
+            && validMessage(request.resource.data.lastMessage, request.auth.uid)));
     }
 
     function validPublicProfile() {
-      return request.resource.data.keys().hasOnly([
+      let data = request.resource.data;
+      return data.keys().hasOnly([
         'name',
         'bio',
+        'city',
+        'rating',
+        'tradesCount',
+        'avatar',
+        'badges'
+      ])
+        && data.keys().hasAll(['name', 'city'])
+        && data.name is string
+        && data.name.size() > 0
+        && data.name.size() <= 100
+        && data.city is string
+        && data.city.size() <= 100
+        && (!data.keys().hasAny(['bio'])
+          || (data.bio is string && data.bio.size() <= 500))
+        && (!data.keys().hasAny(['rating'])
+          || data.rating == null
+          || (data.rating is number && data.rating >= 0 && data.rating <= 5))
+        && (!data.keys().hasAny(['tradesCount'])
+          || (data.tradesCount is int
+            && data.tradesCount >= 0
+            && data.tradesCount <= 1000000))
+        && (!data.keys().hasAny(['avatar'])
+          || (data.avatar is string && data.avatar.size() <= 2048))
+        && (!data.keys().hasAny(['badges'])
+          || (data.badges is list && data.badges.size() <= 50));
+    }
+
+    function validPrivateProfile(data) {
+      return data.keys().hasOnly([
+        'name',
+        'birthDate',
+        'email',
         'city',
         'cp',
         'lat',
@@ -281,66 +414,163 @@ service cloud.firestore {
         'rating',
         'tradesCount',
         'avatar',
-        'badges'
-      ]);
+        'bio',
+        'acceptedTermsAt',
+        'createdAt',
+        'favorites',
+        'blockedUserIds'
+      ])
+        && data.keys().hasAll(['name', 'email', 'city', 'createdAt'])
+        && data.name is string
+        && data.name.size() > 0
+        && data.name.size() <= 100
+        && data.email is string
+        && data.email.size() <= 320
+        && data.city is string
+        && data.city.size() <= 100
+        && data.createdAt is timestamp
+        && (!data.keys().hasAny(['birthDate'])
+          || (data.birthDate is string && data.birthDate.size() <= 20))
+        && (!data.keys().hasAny(['cp'])
+          || (data.cp is string && data.cp.size() <= 20))
+        && (!data.keys().hasAny(['lat'])
+          || (data.lat is number && data.lat >= -90 && data.lat <= 90))
+        && (!data.keys().hasAny(['lon'])
+          || (data.lon is number && data.lon >= -180 && data.lon <= 180))
+        && (!data.keys().hasAny(['rating'])
+          || data.rating == null
+          || (data.rating is number && data.rating >= 0 && data.rating <= 5))
+        && (!data.keys().hasAny(['tradesCount'])
+          || (data.tradesCount is int
+            && data.tradesCount >= 0
+            && data.tradesCount <= 1000000))
+        && (!data.keys().hasAny(['avatar'])
+          || (data.avatar is string && data.avatar.size() <= 2048))
+        && (!data.keys().hasAny(['bio'])
+          || (data.bio is string && data.bio.size() <= 500))
+        && (!data.keys().hasAny(['acceptedTermsAt'])
+          || (data.acceptedTermsAt is string
+            && data.acceptedTermsAt.size() <= 40))
+        && (!data.keys().hasAny(['favorites'])
+          || (data.favorites is list && data.favorites.size() <= 5000))
+        && (!data.keys().hasAny(['blockedUserIds'])
+          || (data.blockedUserIds is list
+            && data.blockedUserIds.size() <= 1000));
+    }
+
+    function validPrivateProfileUpdate() {
+      let data = request.resource.data;
+      let changedKeys = data.diff(resource.data).affectedKeys();
+      return changedKeys.hasOnly([
+        'name',
+        'birthDate',
+        'email',
+        'city',
+        'cp',
+        'lat',
+        'lon',
+        'rating',
+        'tradesCount',
+        'avatar',
+        'bio',
+        'acceptedTermsAt',
+        'favorites',
+        'blockedUserIds'
+      ])
+        && (!changedKeys.hasAny(['name'])
+          || (data.name is string && data.name.size() > 0 && data.name.size() <= 100))
+        && (!changedKeys.hasAny(['birthDate'])
+          || (data.birthDate is string && data.birthDate.size() <= 20))
+        && (!changedKeys.hasAny(['email'])
+          || (data.email is string && data.email.size() <= 320))
+        && (!changedKeys.hasAny(['city'])
+          || (data.city is string && data.city.size() <= 100))
+        && (!changedKeys.hasAny(['cp'])
+          || (data.cp is string && data.cp.size() <= 20))
+        && (!changedKeys.hasAny(['lat'])
+          || (data.lat is number && data.lat >= -90 && data.lat <= 90))
+        && (!changedKeys.hasAny(['lon'])
+          || (data.lon is number && data.lon >= -180 && data.lon <= 180))
+        && (!changedKeys.hasAny(['rating'])
+          || data.rating == null
+          || (data.rating is number && data.rating >= 0 && data.rating <= 5))
+        && (!changedKeys.hasAny(['tradesCount'])
+          || (data.tradesCount is int
+            && data.tradesCount >= 0
+            && data.tradesCount <= 1000000))
+        && (!changedKeys.hasAny(['avatar'])
+          || (data.avatar is string && data.avatar.size() <= 2048))
+        && (!changedKeys.hasAny(['bio'])
+          || (data.bio is string && data.bio.size() <= 500))
+        && (!changedKeys.hasAny(['acceptedTermsAt'])
+          || (data.acceptedTermsAt is string
+            && data.acceptedTermsAt.size() <= 40))
+        && (!changedKeys.hasAny(['favorites'])
+          || (data.favorites is list && data.favorites.size() <= 5000))
+        && (!changedKeys.hasAny(['blockedUserIds'])
+          || (data.blockedUserIds is list
+            && data.blockedUserIds.size() <= 1000));
     }
 
     match /users/{uid} {
-      allow read, create, update, delete: if signedIn()
-        && request.auth.uid == uid;
+      allow read, delete: if signedIn() && request.auth.uid == uid;
+      allow create: if signedIn()
+        && request.auth.uid == uid
+        && validPrivateProfile(request.resource.data);
+      allow update: if signedIn()
+        && request.auth.uid == uid
+        && validPrivateProfileUpdate();
     }
 
     match /publicProfiles/{uid} {
       allow read: if true;
-      allow create, update: if signedIn()
+      allow create: if signedIn()
         && request.auth.uid == uid
-        && validPublicProfile();
+        && validPublicProfile()
+        && (!request.resource.data.keys().hasAny(['rating'])
+          || request.resource.data.rating == null)
+        && (!request.resource.data.keys().hasAny(['tradesCount'])
+          || request.resource.data.tradesCount == 0)
+        && !request.resource.data.keys().hasAny(['badges']);
+      allow update: if signedIn()
+        && request.auth.uid == uid
+        && validPublicProfile()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'name',
+          'bio',
+          'city',
+          'avatar',
+          'cp',
+          'lat',
+          'lon'
+        ]);
       allow delete: if signedIn() && request.auth.uid == uid;
     }
 
     match /puzzles/{puzzleId} {
       allow read: if true;
       allow create: if signedIn()
-        && request.resource.data.userId == request.auth.uid
-        && request.resource.data.keys().hasOnly([
-          'userId',
-          'userName',
-          'city',
-          'cp',
-          'lat',
-          'lon',
-          'distanceKm',
-          'title',
-          'pieces',
-          'status',
-          'images',
-          'image',
-          'description',
-          'createdAt'
-        ]);
+        && validPublicPuzzle(request.resource.data, request.auth.uid);
       allow update, delete: if signedIn()
         && resource.data.userId == request.auth.uid
         && (request.resource == null
-          || request.resource.data.userId == resource.data.userId);
+          || validPublicPuzzle(request.resource.data, resource.data.userId));
     }
 
     match /completedPuzzles/{completedId} {
       allow read: if signedIn();
       allow create: if signedIn()
-        && request.resource.data.userId == request.auth.uid
-        && request.resource.data.keys().hasOnly([
-          'userId',
-          'title',
-          'pieces',
-          'image',
-          'completedAt',
-          'note',
-          'createdAt'
-        ]);
+        && validCompletedPuzzle(
+          request.resource.data,
+          request.auth.uid
+        );
       allow update, delete: if signedIn()
         && resource.data.userId == request.auth.uid
         && (request.resource == null
-          || request.resource.data.userId == resource.data.userId);
+          || validCompletedPuzzle(
+            request.resource.data,
+            resource.data.userId
+          ));
     }
 
     match /trades/{tradeId} {
@@ -432,7 +662,7 @@ service cloud.firestore {
               'hiddenBy',
               'status',
               'completedAt',
-              'messages',
+              'lastMessage',
               'confirmations',
               'blocked',
               'blockedBy',
@@ -442,11 +672,41 @@ service cloud.firestore {
               || validReadByUpdate())
             && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['hiddenBy'])
               || validHiddenByUpdate())
-            && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['messages'])
-              || validMessageAppend())
+            && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['lastMessage'])
+              || (validMessage(
+                request.resource.data.lastMessage,
+                request.auth.uid
+              )
+              && request.resource.data.lastMessage.sender ==
+                (request.auth.uid == resource.data.senderId
+                  ? resource.data.senderName
+                  : resource.data.receiverName)))
             && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['confirmations'])
               || validConfirmationsUpdate())
             && validProposalCompletionUpdate()));
+    }
+
+    match /proposals/{proposalId}/messages/{messageId} {
+      allow read: if isParticipant(
+        get(/databases/$(database)/documents/proposals/$(proposalId)).data
+      );
+      allow create: if signedIn()
+        && isParticipant(
+          get(/databases/$(database)/documents/proposals/$(proposalId)).data
+        )
+        && validMessage(
+          request.resource.data,
+          request.auth.uid
+        )
+        && request.resource.data.sender ==
+          (request.auth.uid ==
+              get(/databases/$(database)/documents/proposals/$(proposalId)).data.senderId
+            ? get(/databases/$(database)/documents/proposals/$(proposalId)).data.senderName
+            : get(/databases/$(database)/documents/proposals/$(proposalId)).data.receiverName);
+      allow update: if false;
+      allow delete: if isParticipant(
+        get(/databases/$(database)/documents/proposals/$(proposalId)).data
+      );
     }
 
     match /reports/{reportId} {
@@ -493,8 +753,14 @@ service cloud.firestore {
         && request.resource.data.message.size() <= 4000
         && request.resource.data.status == 'new'
         && request.resource.data.createdAt is timestamp;
-      allow read, delete: if signedIn()
-        && resource.data.userId == request.auth.uid;
+      allow read: if isAdmin()
+        || (signedIn() && resource.data.userId == request.auth.uid);
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['status'])
+        && request.resource.data.status in ['new', 'in_progress', 'resolved'];
+      allow delete: if isAdmin()
+        || (signedIn() && resource.data.userId == request.auth.uid);
     }
 
     match /{document=**} {

@@ -5,7 +5,7 @@ const projectId = 'demo-finito';
 const documentsUrl = `http://127.0.0.1:8080/v1/projects/${projectId}/databases/(default)/documents`;
 const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
 
-function authToken(uid) {
+function authToken(uid, customClaims = {}) {
   const now = Math.floor(Date.now() / 1000);
   return `${encode({ alg: 'none', typ: 'JWT' })}.${encode({
     iss: `https://securetoken.google.com/${projectId}`,
@@ -16,6 +16,7 @@ function authToken(uid) {
     iat: now,
     exp: now + 3600,
     firebase: { sign_in_provider: 'password' },
+    ...customClaims,
   })}.`;
 }
 
@@ -43,10 +44,10 @@ function firestoreValue(value) {
   };
 }
 
-async function request(path, { uid, token, method = 'GET', body } = {}) {
+async function request(path, { uid, claims, token, method = 'GET', body } = {}) {
   const headers = {};
   if (token) headers.Authorization = `Bearer ${token}`;
-  if (uid) headers.Authorization = `Bearer ${authToken(uid)}`;
+  if (uid) headers.Authorization = `Bearer ${authToken(uid, claims)}`;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
 
   const response = await fetch(`${documentsUrl}${path}`, {
@@ -61,7 +62,11 @@ async function request(path, { uid, token, method = 'GET', body } = {}) {
   };
 }
 
-async function write(path, data, { uid, token = 'owner', updateMask } = {}) {
+async function write(
+  path,
+  data,
+  { uid, claims, token = 'owner', updateMask } = {}
+) {
   const update = {
     name: `projects/${projectId}/databases/(default)/documents/${path}`,
     fields: Object.fromEntries(
@@ -74,8 +79,26 @@ async function write(path, data, { uid, token = 'owner', updateMask } = {}) {
   return request(':commit', {
     method: 'POST',
     uid,
+    claims,
     token,
     body: { writes: [writeOperation] },
+  });
+}
+
+async function create(path, data, { uid, claims } = {}) {
+  const update = {
+    name: `projects/${projectId}/databases/(default)/documents/${path}`,
+    fields: Object.fromEntries(
+      Object.entries(data).map(([key, value]) => [key, firestoreValue(value)])
+    ),
+  };
+  return request(':commit', {
+    method: 'POST',
+    uid,
+    claims,
+    body: {
+      writes: [{ update, currentDocument: { exists: false } }],
+    },
   });
 }
 
@@ -97,9 +120,66 @@ await seed('puzzles/puzzle-alice', { userId: 'alice', title: 'Puzzle A' });
 await seed('puzzles/puzzle-bob', { userId: 'bob', title: 'Puzzle B' });
 
 await expectStatus(
-  await write('users/alice', { email: 'alice@example.com' }, { uid: 'alice' }),
+  await create(
+    'users/alice',
+    {
+      name: 'Alice',
+      email: 'alice@example.com',
+      city: 'Test city',
+      createdAt: { timestampValue: new Date().toISOString() },
+    },
+    { uid: 'alice' }
+  ),
   200,
-  'owner writes private profile'
+  'owner creates private profile'
+);
+await expectStatus(
+  await create(
+    'users/new-user',
+    {
+      name: 'New User',
+      email: 'new@example.com',
+      city: 'Test city',
+      createdAt: { timestampValue: new Date().toISOString() },
+      favorites: [],
+    },
+    { uid: 'new-user' }
+  ),
+  200,
+  'user creates a valid private profile'
+);
+await expectStatus(
+  await create(
+    'users/invalid-user',
+    {
+      name: 'Invalid User',
+      email: 'invalid@example.com',
+      city: 'Test city',
+      createdAt: { timestampValue: new Date().toISOString() },
+      admin: true,
+    },
+    { uid: 'invalid-user' }
+  ),
+  403,
+  'private profile rejects unapproved fields'
+);
+await expectStatus(
+  await write(
+    'users/alice',
+    { isAdmin: true },
+    { uid: 'alice', updateMask: ['isAdmin'] }
+  ),
+  403,
+  'user cannot add administrative fields to a private profile'
+);
+await expectStatus(
+  await write(
+    'users/alice',
+    { email: 'x'.repeat(321) },
+    { uid: 'alice', updateMask: ['email'] }
+  ),
+  403,
+  'private profile email length is restricted'
 );
 await expectStatus(await request('/users/alice', { uid: 'alice' }), 200, 'owner reads private profile');
 await expectStatus(await request('/users/alice', { uid: 'bob' }), 403, 'other user cannot read private profile');
@@ -125,7 +205,92 @@ await expectStatus(
   403,
   'public profile rejects private fields'
 );
+await expectStatus(
+  await write(
+    'publicProfiles/alice',
+    { lat: 53.05 },
+    { uid: 'alice', updateMask: ['lat'] }
+  ),
+  403,
+  'public profile cannot expose coordinates'
+);
+await expectStatus(
+  await write(
+    'publicProfiles/alice',
+    { rating: 5 },
+    { uid: 'alice', updateMask: ['rating'] }
+  ),
+  403,
+  'user cannot set their own public rating'
+);
 console.log('PASS public profile field allowlist');
+
+const validPuzzle = {
+  userId: 'alice',
+  userName: 'Alice',
+  city: 'Test city',
+  lat: 53.05,
+  lon: 8.63,
+  distanceKm: 0,
+  title: 'Puzzle A',
+  pieces: 500,
+  status: 'Disponible',
+  images: ['https://example.test/puzzle-a.jpg'],
+  image: 'https://example.test/puzzle-a.jpg',
+  description: '',
+  createdAt: { timestampValue: new Date().toISOString() },
+};
+await expectStatus(
+  await create('puzzles/puzzle-valid-alice', validPuzzle, { uid: 'alice' }),
+  200,
+  'user creates a valid puzzle'
+);
+await expectStatus(
+  await create(
+    'puzzles/puzzle-invalid-alice',
+    { ...validPuzzle, title: 'x'.repeat(201) },
+    { uid: 'alice' }
+  ),
+  403,
+  'puzzle title length is restricted'
+);
+await expectStatus(
+  await create(
+    'puzzles/puzzle-private-location',
+    { ...validPuzzle, cp: '12345' },
+    { uid: 'alice' }
+  ),
+  403,
+  'puzzle rejects private postal codes'
+);
+console.log('PASS public puzzle validation');
+
+const completedPuzzle = {
+  userId: 'alice',
+  title: 'Puzzle terminado',
+  pieces: 1000,
+  image: 'https://example.test/completed.jpg',
+  completedAt: '2026-01',
+  note: '',
+  createdAt: { timestampValue: new Date().toISOString() },
+};
+await expectStatus(
+  await create('completedPuzzles/completed-alice', completedPuzzle, {
+    uid: 'alice',
+  }),
+  200,
+  'user creates a valid completed puzzle'
+);
+await expectStatus(
+  await write(
+    'completedPuzzles/completed-alice',
+    { isAdmin: true },
+    { uid: 'alice', updateMask: ['isAdmin'] }
+  ),
+  403,
+  'completed puzzle rejects unapproved update fields'
+);
+console.log('PASS completed puzzle validation');
 
 const trade = {
   senderId: 'alice',
@@ -534,39 +699,77 @@ await expectStatus(
     'proposals/proposal-ab',
     {
       messages: [initialChatMessage],
-      readBy: { alice: false, bob: true },
-      hiddenBy: { alice: false },
     },
-    { uid: 'bob', updateMask: ['messages', 'readBy', 'hiddenBy'] }
+    { uid: 'bob', updateMask: ['messages'] }
+  ),
+  403,
+  'chat messages cannot be appended to the proposal document'
+);
+await expectStatus(
+  await create(
+    'proposals/proposal-ab/messages/message-bob',
+    initialChatMessage,
+    { uid: 'bob' }
   ),
   200,
-  'new message unhides chat for recipient and marks it unread'
+  'participant creates a chat message in the subcollection'
+);
+await expectStatus(
+  await request('/proposals/proposal-ab/messages/message-bob', { uid: 'charlie' }),
+  403,
+  'non-participant cannot read a chat message'
+);
+await expectStatus(
+  await create(
+    'proposals/proposal-ab/messages/message-forged',
+    { ...initialChatMessage, senderId: 'alice', sender: 'Alice' },
+    { uid: 'bob' }
+  ),
+  403,
+  'participant cannot create a message for the other sender'
+);
+await expectStatus(
+  await create(
+    'proposals/proposal-ab/messages/message-too-long',
+    { ...initialChatMessage, text: 'x'.repeat(4001) },
+    { uid: 'bob' }
+  ),
+  403,
+  'chat message length is restricted'
 );
 await expectStatus(
   await write(
     'proposals/proposal-ab',
     {
-      messages: [
-        {
-          senderId: 'bob',
-          sender: 'Bob',
-          text: 'Edited old message',
-          time: 'now',
-          sentAt: Date.now(),
-        },
-        {
-          senderId: 'bob',
-          sender: 'Bob',
-          text: 'New message',
-          time: 'now',
-          sentAt: Date.now(),
-        },
-      ],
+      lastMessage: initialChatMessage,
+      readBy: { alice: false, bob: true },
+      hiddenBy: { alice: false },
     },
-    { uid: 'bob', updateMask: ['messages'] }
+    {
+      uid: 'bob',
+      updateMask: ['lastMessage', 'readBy', 'hiddenBy'],
+    }
+  ),
+  200,
+  'new message updates the preview and reopens the recipient inbox'
+);
+await expectStatus(
+  await write(
+    'proposals/proposal-ab',
+    { lastMessage: { ...initialChatMessage, sender: 'Alice' } },
+    { uid: 'bob', updateMask: ['lastMessage'] }
   ),
   403,
-  'participant cannot rewrite existing chat history while appending'
+  'participant cannot forge the sender in the message preview'
+);
+await expectStatus(
+  await write(
+    'proposals/proposal-ab/messages/message-bob',
+    { ...initialChatMessage, text: 'Edited old message' },
+    { uid: 'bob', updateMask: ['text'] }
+  ),
+  403,
+  'chat messages are immutable'
 );
 await expectStatus(
   await write(
@@ -593,11 +796,10 @@ await expectStatus(
       confirmations: { alice: true, bob: true },
       status: 'completed',
       completedAt: Date.now(),
-      messages: [initialChatMessage, bobConfirmationMessage],
     },
     {
       uid: 'bob',
-      updateMask: ['confirmations', 'status', 'completedAt', 'messages'],
+      updateMask: ['confirmations', 'status', 'completedAt'],
     }
   ),
   403,
@@ -608,14 +810,30 @@ await expectStatus(
     'proposals/proposal-ab',
     {
       confirmations: { alice: false, bob: true },
-      messages: [initialChatMessage, bobConfirmationMessage],
-      readBy: { alice: false, bob: true },
-      hiddenBy: { alice: false },
+      lastMessage: bobConfirmationMessage,
     },
-    { uid: 'bob', updateMask: ['confirmations', 'messages', 'readBy', 'hiddenBy'] }
+    { uid: 'bob', updateMask: ['confirmations', 'lastMessage'] }
   ),
   200,
   'participant can confirm their own side'
+);
+await expectStatus(
+  await create(
+    'proposals/proposal-ab/messages/confirmation-bob',
+    bobConfirmationMessage,
+    { uid: 'bob' }
+  ),
+  200,
+  'participant can append a confirmation as a separate message'
+);
+await expectStatus(
+  await create(
+    'proposals/proposal-ab/messages/confirmation-alice',
+    aliceConfirmationMessage,
+    { uid: 'alice' }
+  ),
+  200,
+  'other participant can append their confirmation as a separate message'
 );
 await expectStatus(
   await write(
@@ -624,15 +842,16 @@ await expectStatus(
       confirmations: { alice: true, bob: true },
       status: 'completed',
       completedAt: Date.now(),
-      messages: [
-        initialChatMessage,
-        bobConfirmationMessage,
-        aliceConfirmationMessage,
-      ],
+      lastMessage: aliceConfirmationMessage,
     },
     {
       uid: 'alice',
-      updateMask: ['confirmations', 'status', 'completedAt', 'messages'],
+      updateMask: [
+        'confirmations',
+        'status',
+        'completedAt',
+        'lastMessage',
+      ],
     }
   ),
   200,
@@ -695,6 +914,51 @@ await expectStatus(
   await request('/feedback/feedback-alice', { uid: 'bob' }),
   403,
   'other user cannot read feedback'
+);
+await expectStatus(
+  await request('/feedback/feedback-alice', {
+    uid: 'admin-user',
+    claims: { admin: true },
+  }),
+  200,
+  'admin claim grants access to the feedback inbox'
+);
+const adminFeedbackQuery = await request(':runQuery', {
+  method: 'POST',
+  uid: 'admin-user',
+  claims: { admin: true },
+  body: { structuredQuery: { from: [{ collectionId: 'feedback' }] } },
+});
+await expectStatus(
+  adminFeedbackQuery,
+  200,
+  'admin can query the full feedback inbox'
+);
+await expectStatus(
+  await write(
+    'feedback/feedback-alice',
+    { status: 'in_progress' },
+    {
+      uid: 'admin-user',
+      claims: { admin: true },
+      updateMask: ['status'],
+    }
+  ),
+  200,
+  'admin can update feedback status'
+);
+await expectStatus(
+  await write(
+    'feedback/feedback-alice',
+    { status: 'deleted' },
+    {
+      uid: 'admin-user',
+      claims: { admin: true },
+      updateMask: ['status'],
+    }
+  ),
+  403,
+  'admin feedback status is restricted'
 );
 const ownFeedbackQuery = await request(':runQuery', {
   method: 'POST',

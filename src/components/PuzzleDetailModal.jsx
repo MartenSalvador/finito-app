@@ -225,7 +225,6 @@ export default function PuzzleDetailModal({
                 </div>
                 <p className="text-[11px] text-[#6B7280] truncate">
                   {ownerCity}
-                  {ownerProfile?.cp ? ` · CP ${ownerProfile.cp}` : ''}
                   {typeof ownerProfile?.tradesCount === 'number'
                     ? ` · ${ownerProfile.tradesCount} ${t?.trades || 'intercambios'}`
                     : ''}

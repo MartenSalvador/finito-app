@@ -1,6 +1,6 @@
 import { useState, useCallback, useEffect } from 'react';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
-import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { deleteField, doc, getDoc, setDoc } from 'firebase/firestore';
 import { auth, db } from '../firebase/config';
 import { toPublicProfile } from '../utils/profileHelpers';
 
@@ -71,7 +71,12 @@ export function useAuthAndOnboarding({
           try {
             await setDoc(
               doc(db, 'publicProfiles', firebaseUser.uid),
-              toPublicProfile(profileData),
+              {
+                ...toPublicProfile(profileData),
+                cp: deleteField(),
+                lat: deleteField(),
+                lon: deleteField(),
+              },
               { merge: true }
             );
           } catch (error) {

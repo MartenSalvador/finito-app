@@ -50,6 +50,10 @@ export default function ExploreView({
   toggleFavorite,
   setTradeModalPuzzle,
   onOpenUserProfile,
+  onLoadMorePuzzles,
+  hasMorePuzzles = false,
+  isLoadingMorePuzzles = false,
+  puzzleLoadMoreError = '',
   t,
 }) {
   const favList = !currentUser?.id
@@ -401,6 +405,26 @@ export default function ExploreView({
               </div>
             );
           })}
+        </div>
+      )}
+
+      {hasMorePuzzles && (
+        <div className="space-y-2 text-center">
+          {puzzleLoadMoreError && (
+            <p role="alert" className="text-xs text-red-700">
+              {puzzleLoadMoreError}
+            </p>
+          )}
+          <button
+              type="button"
+              onClick={onLoadMorePuzzles}
+              disabled={isLoadingMorePuzzles}
+              className="rounded-full border border-[#E5E0F5] bg-white px-5 py-2.5 text-xs font-bold text-[#5B3DF5] shadow-xs transition-colors hover:bg-[#F5F3FF] disabled:cursor-wait disabled:opacity-60"
+            >
+              {isLoadingMorePuzzles
+                ? t?.loading || 'Cargando...'
+                : t?.loadMorePuzzles || 'Cargar más rompecabezas'}
+            </button>
         </div>
       )}
 

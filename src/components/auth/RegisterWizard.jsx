@@ -447,6 +447,10 @@ export default function RegisterWizard({
               }}
               placeholder={t?.registrationCityPlaceholder || 'Ej: Delmenhorst'}
             />
+            <p className="mt-1.5 text-[11px] leading-relaxed text-[#6B7280]">
+              {t?.publicLocationPrivacyNote ||
+                'La ciudad será visible públicamente; la ubicación de tus publicaciones se muestra de forma aproximada.'}
+            </p>
           </div>
         )}
 

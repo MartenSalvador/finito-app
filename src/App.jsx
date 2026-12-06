@@ -1,23 +1,32 @@
-import { lazy, Suspense, useState, useEffect } from 'react';
+import { lazy, Suspense, useState, useEffect, useRef } from 'react';
 import {
   addDoc,
   arrayRemove,
   arrayUnion,
   collection,
+  deleteField,
   deleteDoc,
   doc,
+  documentId,
+  getDoc,
+  getDocs,
+  limit,
   onSnapshot,
   or,
   orderBy,
   query,
   serverTimestamp,
   setDoc,
+  startAfter,
   updateDoc,
   where,
 } from 'firebase/firestore';
-import { onAuthStateChanged } from 'firebase/auth';
+import { onIdTokenChanged } from 'firebase/auth';
 import { db, auth } from './firebase/config';
-import { uploadImageFile } from './utils/storageHelpers';
+import {
+  deleteStorageImagesIfUnreferenced,
+  uploadImageFile,
+} from './utils/storageHelpers';
 import { translations } from './translations';
 
 import { BADGES_CATALOG } from './data/badgesCatalog';
@@ -28,7 +37,10 @@ import { useModeration } from './hooks/useModeration';
 import { evaluateUserBadges } from './utils/badgeHelpers';
 import { deleteAccountAndData } from './utils/accountHelpers';
 import { isFirestoreDocId, mapFirestoreDocument } from './utils/firestoreIdHelpers';
-import { toPublicProfile } from './utils/profileHelpers';
+import {
+  roundPublicCoordinate,
+  toPublicProfile,
+} from './utils/profileHelpers';
 
 import Navbar from './components/Navbar';
 import NavbarInferior from './components/NavbarInferior';
@@ -38,6 +50,29 @@ const AuthView = lazy(() => import('./views/AuthView'));
 const MainViews = lazy(() => import('./components/MainViews'));
 const TradeModal = lazy(() => import('./components/TradeModal'));
 const OnboardingModal = lazy(() => import('./components/OnboardingModal'));
+
+const PUZZLE_PAGE_SIZE = 24;
+const PROFILE_QUERY_CHUNK_SIZE = 30;
+
+function getPuzzleImageUrls(puzzle) {
+  const images = Array.isArray(puzzle?.images) ? puzzle.images : [];
+  return Array.from(
+    new Set(
+      [...images, puzzle?.image]
+        .filter((image) => typeof image === 'string' && image.trim())
+    )
+  );
+}
+
+function hasTradeHistoryForPuzzle(puzzleId, trades, proposals) {
+  return [...trades, ...proposals].some(
+    (record) =>
+      record.requestedPuzzleId === puzzleId ||
+      record.offeredPuzzleId === puzzleId ||
+      record.requestedPuzzle?.id === puzzleId ||
+      record.offeredPuzzle?.id === puzzleId
+  );
+}
 
 export default function App() {
   const [lang, setLang] = useState('es');
@@ -51,6 +86,7 @@ export default function App() {
 
   const [puzzles, setPuzzles] = useState([]);
   const [completedPuzzles, setCompletedPuzzles] = useState([]);
+  const [completedPuzzlePageState, setCompletedPuzzlePageState] = useState({});
   const [userBadges, setUserBadges] = useState({});
   const [favorites, setFavorites] = useState({});
   const [tradeModalPuzzle, setTradeModalPuzzle] = useState(null);
@@ -59,10 +95,34 @@ export default function App() {
   const [inboxNavigationVersion, setInboxNavigationVersion] = useState(0);
   const [profileNavigationVersion, setProfileNavigationVersion] = useState(0);
   const [authReady, setAuthReady] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [hasMorePuzzles, setHasMorePuzzles] = useState(false);
+  const [isLoadingMorePuzzles, setIsLoadingMorePuzzles] = useState(false);
+  const [puzzleLoadMoreError, setPuzzleLoadMoreError] = useState('');
+  const puzzleCursorRef = useRef(null);
+  const hasLoadedOlderPuzzlesRef = useRef(false);
+  const loadingMorePuzzlesRef = useRef(false);
+  const completedPuzzleCursorsRef = useRef(new Map());
+  const completedPuzzleOlderItemsRef = useRef(new Map());
+  const completedPuzzleLoadedOlderRef = useRef(new Set());
+  const completedPuzzleLoadingRef = useRef(new Set());
+  const loadedProfileIdsRef = useRef(new Set());
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, () => {
+    const unsubscribe = onIdTokenChanged(auth, async (firebaseUser) => {
       setAuthReady(true);
+      if (!firebaseUser) {
+        setIsAdmin(false);
+        return;
+      }
+
+      try {
+        const tokenResult = await firebaseUser.getIdTokenResult();
+        setIsAdmin(tokenResult.claims.admin === true);
+      } catch (error) {
+        console.error('Error comprobando permisos de administrador:', error);
+        setIsAdmin(false);
+      }
     });
     return () => unsubscribe();
   }, []);
@@ -82,18 +142,30 @@ export default function App() {
   useEffect(() => {
     const puzzlesQuery = query(
       collection(db, 'puzzles'),
-      orderBy('createdAt', 'desc')
+      orderBy('createdAt', 'desc'),
+      limit(PUZZLE_PAGE_SIZE)
     );
 
     const unsubscribe = onSnapshot(
       puzzlesQuery,
       (snapshot) => {
+        const pageDocs = snapshot.docs;
         const firestorePuzzles = snapshot.docs.map((docSnap) => ({
           id: docSnap.id,
           ...docSnap.data(),
         }));
 
-        setPuzzles(firestorePuzzles);
+        if (!hasLoadedOlderPuzzlesRef.current) {
+          puzzleCursorRef.current = pageDocs[pageDocs.length - 1] || null;
+          setHasMorePuzzles(pageDocs.length === PUZZLE_PAGE_SIZE);
+        }
+        setPuzzles((previous) => {
+          const firstPageIds = new Set(firestorePuzzles.map((puzzle) => puzzle.id));
+          const olderPuzzles = previous.filter(
+            (puzzle) => !firstPageIds.has(puzzle.id)
+          );
+          return [...firestorePuzzles, ...olderPuzzles];
+        });
       },
       (error) => {
         console.error('Error escuchando colección puzzles:', error);
@@ -102,6 +174,55 @@ export default function App() {
 
     return () => unsubscribe();
   }, []);
+
+  const loadMorePuzzles = async () => {
+    if (
+      !hasMorePuzzles ||
+      !puzzleCursorRef.current ||
+      loadingMorePuzzlesRef.current
+    ) {
+      return;
+    }
+
+    loadingMorePuzzlesRef.current = true;
+    setIsLoadingMorePuzzles(true);
+    setPuzzleLoadMoreError('');
+    try {
+      const nextPage = await getDocs(
+        query(
+          collection(db, 'puzzles'),
+          orderBy('createdAt', 'desc'),
+          startAfter(puzzleCursorRef.current),
+          limit(PUZZLE_PAGE_SIZE)
+        )
+      );
+      if (nextPage.docs.length > 0) {
+        hasLoadedOlderPuzzlesRef.current = true;
+        puzzleCursorRef.current = nextPage.docs[nextPage.docs.length - 1];
+        const nextPuzzles = nextPage.docs.map((docSnap) => ({
+          id: docSnap.id,
+          ...docSnap.data(),
+        }));
+        setPuzzles((previous) => {
+          const existingIds = new Set(previous.map((puzzle) => puzzle.id));
+          return [
+            ...previous,
+            ...nextPuzzles.filter((puzzle) => !existingIds.has(puzzle.id)),
+          ];
+        });
+      }
+      setHasMorePuzzles(nextPage.docs.length === PUZZLE_PAGE_SIZE);
+    } catch (error) {
+      console.error('Error cargando más rompecabezas:', error);
+      setPuzzleLoadMoreError(
+        t?.loadMorePuzzlesError ||
+          'No se pudieron cargar más rompecabezas. Intentá nuevamente.'
+      );
+    } finally {
+      loadingMorePuzzlesRef.current = false;
+      setIsLoadingMorePuzzles(false);
+    }
+  };
 
   // Hidrata favoritos desde el perfil de Firestore del usuario autenticado
   useEffect(() => {
@@ -171,7 +292,7 @@ export default function App() {
     handleRegisterUser,
     handleTabChange,
     handleRequestTrade,
-    handleOpenUserProfile,
+    handleOpenUserProfile: openUserProfileFromAuth,
     toggleFavoriteWithAuth,
   } = useAuthAndOnboarding({
     currentUser,
@@ -189,30 +310,88 @@ export default function App() {
     t,
   });
 
+  const handleOpenUserProfile = (userId) => {
+    openUserProfileFromAuth(userId);
+    if (!userId || users.some((user) => user.id === userId)) return;
+
+    getDoc(doc(db, 'publicProfiles', userId))
+      .then((profileSnapshot) => {
+        if (!profileSnapshot.exists()) return;
+        const profile = { id: profileSnapshot.id, ...profileSnapshot.data() };
+        setUsers((previous) =>
+          previous.some((user) => user.id === profile.id)
+            ? previous
+            : [...previous, profile]
+        );
+      })
+      .catch((error) => {
+        console.error('Error cargando perfil público:', error);
+      });
+  };
+
   const canListenPrivateCollections =
     authReady && Boolean(auth.currentUser) && (isLoggedIn || Boolean(currentUser?.id));
 
-  // Public profile documents never contain account credentials or moderation state.
+  const puzzleOwnerIdsKey = Array.from(
+    new Set(puzzles.map((puzzle) => puzzle.userId).filter(Boolean))
+  )
+    .sort()
+    .join(',');
+
+  // Load public profiles only for owners of puzzles that have been loaded.
   useEffect(() => {
-    if (!authReady) return;
+    if (!authReady) return undefined;
 
-    const unsubscribe = onSnapshot(
-      collection(db, 'publicProfiles'),
-      (snapshot) => {
-        const firestoreUsers = snapshot.docs.map((docSnap) => ({
-          id: docSnap.id,
-          ...docSnap.data(),
-        }));
+    const ownerIds = puzzleOwnerIdsKey
+      .split(',')
+      .filter((userId) => userId && !loadedProfileIdsRef.current.has(userId));
+    let cancelled = false;
 
-        setUsers(firestoreUsers);
-      },
-      (error) => {
-        console.error('Error escuchando perfiles públicos:', error);
+    if (ownerIds.length === 0) return undefined;
+
+    const loadPublicProfiles = async () => {
+      try {
+        const profilePages = await Promise.all(
+          Array.from(
+            { length: Math.ceil(ownerIds.length / PROFILE_QUERY_CHUNK_SIZE) },
+            (_, index) =>
+              getDocs(
+                query(
+                  collection(db, 'publicProfiles'),
+                  where(
+                    documentId(),
+                    'in',
+                    ownerIds.slice(
+                      index * PROFILE_QUERY_CHUNK_SIZE,
+                      (index + 1) * PROFILE_QUERY_CHUNK_SIZE
+                    )
+                  )
+                )
+              )
+          )
+        );
+        if (cancelled) return;
+        ownerIds.forEach((userId) => loadedProfileIdsRef.current.add(userId));
+        const profiles = profilePages.flatMap((page) =>
+          page.docs.map((docSnap) => ({ id: docSnap.id, ...docSnap.data() }))
+        );
+        setUsers((previous) => {
+          const profileIds = new Set(profiles.map((profile) => profile.id));
+          return [
+            ...previous.filter((profile) => !profileIds.has(profile.id)),
+            ...profiles,
+          ];
+        });
+      } catch (error) {
+        console.error('Error cargando perfiles de propietarios:', error);
       }
-    );
+    };
 
-    return () => unsubscribe();
-  }, [authReady]);
+    loadPublicProfiles();
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, puzzleOwnerIdsKey]);
 
   useEffect(() => {
     if (!canListenPrivateCollections || !currentUser?.id) return;
@@ -243,28 +422,142 @@ export default function App() {
       return;
     }
 
-    const completedQuery = query(
-      collection(db, 'completedPuzzles'),
-      orderBy('createdAt', 'desc')
+    const profileOwnerIds = Array.from(
+      new Set([
+        currentUser?.id,
+        activeTab === 'userProfile' ? viewedUserId : null,
+      ].filter(Boolean))
+    );
+    if (profileOwnerIds.length === 0) return undefined;
+
+    const snapshotsByOwner = new Map();
+    const unsubscribers = profileOwnerIds.map((ownerId) =>
+      onSnapshot(
+        query(
+          collection(db, 'completedPuzzles'),
+          where('userId', '==', ownerId),
+          orderBy('createdAt', 'desc'),
+          limit(50)
+        ),
+        (snapshot) => {
+          const latestItems = snapshot.docs.map((docSnap) => ({
+            id: docSnap.id,
+            ...docSnap.data(),
+          }));
+          const olderItems =
+            completedPuzzleOlderItemsRef.current.get(ownerId) || [];
+          const latestIds = new Set(latestItems.map((item) => item.id));
+          snapshotsByOwner.set(ownerId, [
+            ...latestItems,
+            ...olderItems.filter((item) => !latestIds.has(item.id)),
+          ]);
+          if (!completedPuzzleLoadedOlderRef.current.has(ownerId)) {
+            completedPuzzleCursorsRef.current.set(
+              ownerId,
+              snapshot.docs[snapshot.docs.length - 1] || null
+            );
+            setCompletedPuzzlePageState((previous) => ({
+              ...previous,
+              [ownerId]: {
+                hasMore: snapshot.docs.length === 50,
+                isLoading: false,
+              },
+            }));
+          }
+          setCompletedPuzzles(
+            Array.from(snapshotsByOwner.values()).flat()
+          );
+        },
+        (error) => {
+          console.error('Error escuchando armados del perfil:', error);
+        }
+      )
     );
 
-    const unsubscribe = onSnapshot(
-      completedQuery,
-      (snapshot) => {
-        const firestoreCompleted = snapshot.docs.map((docSnap) => ({
-          id: docSnap.id,
-          ...docSnap.data(),
-        }));
+    return () => unsubscribers.forEach((unsubscribe) => unsubscribe());
+  }, [
+    canListenPrivateCollections,
+    currentUser?.id,
+    activeTab,
+    viewedUserId,
+  ]);
 
-        setCompletedPuzzles(firestoreCompleted);
-      },
-      (error) => {
-        console.error('Error escuchando colección completedPuzzles:', error);
+  const loadMoreCompletedPuzzles = async (ownerId) => {
+    const cursor = completedPuzzleCursorsRef.current.get(ownerId);
+    const pageState = completedPuzzlePageState[ownerId];
+    if (
+      !ownerId ||
+      !cursor ||
+      !pageState?.hasMore ||
+      completedPuzzleLoadingRef.current.has(ownerId)
+    ) {
+      return;
+    }
+
+    completedPuzzleLoadingRef.current.add(ownerId);
+    setCompletedPuzzlePageState((previous) => ({
+      ...previous,
+      [ownerId]: { ...previous[ownerId], isLoading: true },
+    }));
+
+    try {
+      const nextPage = await getDocs(
+        query(
+          collection(db, 'completedPuzzles'),
+          where('userId', '==', ownerId),
+          orderBy('createdAt', 'desc'),
+          startAfter(cursor),
+          limit(50)
+        )
+      );
+      const pageItems = nextPage.docs.map((docSnap) => ({
+        id: docSnap.id,
+        ...docSnap.data(),
+      }));
+      if (nextPage.docs.length > 0) {
+        completedPuzzleLoadedOlderRef.current.add(ownerId);
+        completedPuzzleCursorsRef.current.set(
+          ownerId,
+          nextPage.docs[nextPage.docs.length - 1]
+        );
+        const olderItems = [
+          ...(completedPuzzleOlderItemsRef.current.get(ownerId) || []),
+          ...pageItems,
+        ];
+        completedPuzzleOlderItemsRef.current.set(ownerId, olderItems);
+        setCompletedPuzzles((previous) => {
+          const existingIds = new Set(
+            previous
+              .filter((item) => item.userId === ownerId)
+              .map((item) => item.id)
+          );
+          return [
+            ...previous,
+            ...pageItems.filter((item) => !existingIds.has(item.id)),
+          ];
+        });
       }
-    );
-
-    return () => unsubscribe();
-  }, [canListenPrivateCollections]);
+      setCompletedPuzzlePageState((previous) => ({
+        ...previous,
+        [ownerId]: {
+          hasMore: nextPage.docs.length === 50,
+          isLoading: false,
+        },
+      }));
+    } catch (error) {
+      console.error('Error cargando más armados del perfil:', error);
+      setCompletedPuzzlePageState((previous) => ({
+        ...previous,
+        [ownerId]: {
+          ...previous[ownerId],
+          isLoading: false,
+        },
+      }));
+      throw error;
+    } finally {
+      completedPuzzleLoadingRef.current.delete(ownerId);
+    }
+  };
 
   // Suscripción en tiempo real a intercambios en Firestore (solo con sesión activa)
   useEffect(() => {
@@ -413,6 +706,7 @@ export default function App() {
     if (!currentUser?.id) return;
 
     const nextUser = { ...currentUser, ...updatedData };
+    const previousAvatar = currentUser.avatar;
     const locationChanged =
       nextUser.city !== currentUser.city ||
       nextUser.cp !== currentUser.cp ||
@@ -432,7 +726,12 @@ export default function App() {
       await updateDoc(doc(db, 'users', nextUser.id), updatedData);
       await setDoc(
         doc(db, 'publicProfiles', nextUser.id),
-        toPublicProfile(nextUser),
+        {
+          ...toPublicProfile(nextUser),
+          cp: deleteField(),
+          lat: deleteField(),
+          lon: deleteField(),
+        },
         { merge: true }
       );
     } catch (error) {
@@ -448,26 +747,36 @@ export default function App() {
       throw error;
     }
 
+    if (previousAvatar && previousAvatar !== nextUser.avatar) {
+      try {
+        await deleteStorageImagesIfUnreferenced(nextUser.id, [previousAvatar]);
+      } catch (error) {
+        console.error('Error limpiando la foto anterior del perfil:', error);
+      }
+    }
+
     if (!locationChanged) return;
 
-    const hasValidLat = Number.isFinite(Number(nextUser.lat));
-    const hasValidLon = Number.isFinite(Number(nextUser.lon));
+    const publicLat = roundPublicCoordinate(nextUser.lat);
+    const publicLon = roundPublicCoordinate(nextUser.lon);
+    const hasValidLat = publicLat !== null;
+    const hasValidLon = publicLon !== null;
 
     const ownedPuzzles = puzzles.filter((p) => p.userId === nextUser.id);
 
     setPuzzles((prevPuzzles) =>
-      prevPuzzles.map((puzzle) =>
-        puzzle.userId !== nextUser.id
-          ? puzzle
-          : {
-              ...puzzle,
-              city: nextUser.city,
-              cp: nextUser.cp ?? puzzle.cp,
-              lat: hasValidLat ? Number(nextUser.lat) : puzzle.lat,
-              lon: hasValidLon ? Number(nextUser.lon) : puzzle.lon,
-              distanceKm: 0,
-            }
-      )
+      prevPuzzles.map((puzzle) => {
+        if (puzzle.userId !== nextUser.id) return puzzle;
+        const publicPuzzle = { ...puzzle };
+        delete publicPuzzle.cp;
+        return {
+          ...publicPuzzle,
+          city: nextUser.city,
+          lat: hasValidLat ? publicLat : puzzle.lat,
+          lon: hasValidLon ? publicLon : puzzle.lon,
+          distanceKm: 0,
+        };
+      })
     );
 
     // Sincroniza ubicación en los rompecabezas propios guardados en Firestore
@@ -477,9 +786,9 @@ export default function App() {
         try {
           await updateDoc(doc(db, 'puzzles', puzzle.id), {
             city: nextUser.city,
-            cp: nextUser.cp ?? puzzle.cp ?? '',
-            ...(hasValidLat ? { lat: Number(nextUser.lat) } : {}),
-            ...(hasValidLon ? { lon: Number(nextUser.lon) } : {}),
+            cp: deleteField(),
+            ...(hasValidLat ? { lat: publicLat } : {}),
+            ...(hasValidLon ? { lon: publicLon } : {}),
             distanceKm: 0,
           });
         } catch (error) {
@@ -525,7 +834,9 @@ export default function App() {
   };
 
   const handleDeletePuzzle = async (puzzleId) => {
+    const puzzleToDelete = puzzles.find((puzzle) => puzzle.id === puzzleId);
     const previousPuzzles = puzzles;
+    const previousFavorites = favorites;
     setPuzzles((prev) => prev.filter((p) => p.id !== puzzleId));
     setFavorites((prev) => {
       if (Array.isArray(prev)) {
@@ -544,22 +855,82 @@ export default function App() {
 
     try {
       await deleteDoc(doc(db, 'puzzles', puzzleId));
+      const puzzleHasTradeHistory = hasTradeHistoryForPuzzle(
+        puzzleId,
+        trades,
+        proposals
+      );
+      if (!puzzleHasTradeHistory) {
+        try {
+          await deleteStorageImagesIfUnreferenced(
+            currentUser?.id,
+            getPuzzleImageUrls(puzzleToDelete)
+          );
+        } catch (error) {
+          console.error('Error limpiando fotos del rompecabezas:', error);
+        }
+      }
     } catch (error) {
       console.error('Error eliminando rompecabezas en Firestore:', error);
       setPuzzles(previousPuzzles);
+      setFavorites(previousFavorites);
     }
   };
 
   const handleUpdatePuzzle = async (updatedPuzzle) => {
+    const previousPuzzle = puzzles.find(
+      (puzzle) => puzzle.id === updatedPuzzle.id
+    );
+    const publicPuzzle = { ...updatedPuzzle };
+    delete publicPuzzle.cp;
+    const cleanedPuzzle = {
+      ...publicPuzzle,
+      lat: roundPublicCoordinate(publicPuzzle.lat),
+      lon: roundPublicCoordinate(publicPuzzle.lon),
+    };
     setPuzzles((prev) =>
-      prev.map((p) => (p.id === updatedPuzzle.id ? updatedPuzzle : p))
+      prev.map((p) => (p.id === cleanedPuzzle.id ? cleanedPuzzle : p))
     );
 
     try {
-      const { id, ...fieldsToUpdate } = updatedPuzzle;
-      await updateDoc(doc(db, 'puzzles', id), fieldsToUpdate);
+      const { id, ...fieldsToUpdate } = cleanedPuzzle;
+      delete fieldsToUpdate.createdAt;
+      await updateDoc(doc(db, 'puzzles', id), {
+        ...fieldsToUpdate,
+        cp: deleteField(),
+      });
+      const previousImages = getPuzzleImageUrls(previousPuzzle);
+      const updatedImages = new Set(getPuzzleImageUrls(cleanedPuzzle));
+      const removedImages = previousImages.filter(
+        (image) => !updatedImages.has(image)
+      );
+      if (
+        removedImages.length > 0 &&
+        !hasTradeHistoryForPuzzle(id, trades, proposals)
+      ) {
+        try {
+          await deleteStorageImagesIfUnreferenced(currentUser?.id, removedImages);
+        } catch (error) {
+          console.error('Error limpiando fotos reemplazadas:', error);
+        }
+      }
     } catch (error) {
       console.error('Error actualizando rompecabezas en Firestore:', error);
+      setPuzzles((previous) =>
+        previous.map((puzzle) =>
+          puzzle.id === previousPuzzle?.id ? previousPuzzle : puzzle
+        )
+      );
+      const oldImageUrls = new Set(getPuzzleImageUrls(previousPuzzle));
+      const unusedUploads = getPuzzleImageUrls(cleanedPuzzle).filter(
+        (image) => !oldImageUrls.has(image)
+      );
+      try {
+        await deleteStorageImagesIfUnreferenced(currentUser?.id, unusedUploads);
+      } catch (cleanupError) {
+        console.error('Error limpiando fotos no guardadas:', cleanupError);
+      }
+      throw error;
     }
   };
 
@@ -599,13 +970,43 @@ export default function App() {
   };
 
   const handleDeleteCompletedPuzzle = async (completedId) => {
+    const deletedItem = completedPuzzles.find((item) => item.id === completedId);
+    const previousOlderItems = deletedItem
+      ? completedPuzzleOlderItemsRef.current.get(deletedItem.userId)
+      : undefined;
+    if (deletedItem && previousOlderItems) {
+      completedPuzzleOlderItemsRef.current.set(
+        deletedItem.userId,
+        previousOlderItems.filter((item) => item.id !== completedId)
+      );
+    }
     setCompletedPuzzles((prev) => prev.filter((item) => item.id !== completedId));
     if (!completedId || String(completedId).startsWith('cp')) return;
 
     try {
       await deleteDoc(doc(db, 'completedPuzzles', completedId));
+      try {
+        await deleteStorageImagesIfUnreferenced(
+          currentUser?.id,
+          deletedItem?.image ? [deletedItem.image] : []
+        );
+      } catch (error) {
+        console.error('Error limpiando la foto del armado:', error);
+      }
     } catch (error) {
       console.error('Error eliminando armado en Firestore:', error);
+      if (deletedItem && previousOlderItems) {
+        completedPuzzleOlderItemsRef.current.set(
+          deletedItem.userId,
+          previousOlderItems
+        );
+      }
+      setCompletedPuzzles((previous) =>
+        previous.some((item) => item.id === deletedItem?.id) || !deletedItem
+          ? previous
+          : [deletedItem, ...previous]
+      );
+      throw error;
     }
   };
 
@@ -676,6 +1077,7 @@ export default function App() {
       <Navbar
         currentUser={currentUser}
         isLoggedIn={isLoggedIn}
+        isAdmin={isAdmin}
         onOpenAuthModal={openAuthModal}
         setActiveTab={handleTabChange}
         lang={lang}
@@ -734,6 +1136,17 @@ export default function App() {
         onReportUser={reportUser}
         onDeleteAccount={handleDeleteAccount}
         onSendFeedback={handleSendFeedback}
+        isAdmin={isAdmin}
+        completedPuzzlePageState={
+          completedPuzzlePageState[
+            activeTab === 'userProfile' ? viewedUserId : currentUser?.id
+          ] || { hasMore: false, isLoading: false }
+        }
+        onLoadMoreCompletedPuzzles={loadMoreCompletedPuzzles}
+        onLoadMorePuzzles={loadMorePuzzles}
+        hasMorePuzzles={hasMorePuzzles}
+        isLoadingMorePuzzles={isLoadingMorePuzzles}
+        puzzleLoadMoreError={puzzleLoadMoreError}
       />
       </Suspense>
 

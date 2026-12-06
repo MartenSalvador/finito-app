@@ -14,6 +14,8 @@ export default function ProfileView({
   users = [],
   puzzles = [],
   completedPuzzles = [],
+  completedPuzzlePageState = { hasMore: false, isLoading: false },
+  onLoadMoreCompletedPuzzles,
   badgesCatalog = [],
   userBadges = {},
   onAddCompletedPuzzle,
@@ -155,6 +157,9 @@ export default function ProfileView({
           <CompletedGallerySection
             userId={userId}
             completedPuzzles={completedPuzzles}
+            hasMore={completedPuzzlePageState.hasMore}
+            isLoadingMore={completedPuzzlePageState.isLoading}
+            onLoadMore={() => onLoadMoreCompletedPuzzles?.(userId)}
             onAddCompletedPuzzle={onAddCompletedPuzzle}
             onDeleteCompletedPuzzle={onDeleteCompletedPuzzle}
             onSelectPuzzle={setSelectedCompletedPuzzle}

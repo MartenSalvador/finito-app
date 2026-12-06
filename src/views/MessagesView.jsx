@@ -1,5 +1,15 @@
 import { useState, useEffect, useRef } from 'react';
-import { doc, updateDoc } from 'firebase/firestore';
+import {
+  collection,
+  doc,
+  getDocs,
+  limit,
+  onSnapshot,
+  orderBy,
+  query,
+  startAfter,
+  updateDoc,
+} from 'firebase/firestore';
 import {
   MessageSquare,
   ArrowLeft,
@@ -14,9 +24,12 @@ import {
   X,
   Archive,
   Trash2,
+  Loader2,
+  RefreshCw,
 } from 'lucide-react';
 import { db } from '../firebase/config';
 import { isFirestoreDocId } from '../utils/firestoreIdHelpers';
+import { appendProposalMessage } from '../utils/chatMessages';
 import PuzzleDetailModal from '../components/PuzzleDetailModal';
 
 const FALLBACK_AVATAR_IMG =
@@ -137,6 +150,19 @@ export default function MessagesView({
   const [localBlockedIds, setLocalBlockedIds] = useState([]);
   const [moderationForm, setModerationForm] = useState(null);
   const [selectedChatPuzzle, setSelectedChatPuzzle] = useState(null);
+  const [messagesState, setMessagesState] = useState({
+    chatId: null,
+    messages: [],
+  });
+  const [olderMessagesState, setOlderMessagesState] = useState({
+    chatId: null,
+    messages: [],
+    hasMore: false,
+    isLoading: false,
+  });
+  const olderMessagesStateRef = useRef(olderMessagesState);
+  const messageCursorRef = useRef({ chatId: null, document: null });
+  const skipNextChatScrollRef = useRef(false);
   const chatMessageInputRef = useRef(null);
   const messagesEndRef = useRef(null);
   const lastHandledSelectedIdRef = useRef(selectedProposalId || null);
@@ -235,6 +261,137 @@ export default function MessagesView({
   const activeChat =
     participantProposals.find((p) => p.id === activeChatId) || null;
   const isPersistedChat = isFirestoreDocId(activeChat?.id);
+  const persistedMessages =
+    messagesState.chatId === activeChatId ? messagesState.messages : [];
+  const olderChatMessages =
+    olderMessagesState.chatId === activeChatId
+      ? olderMessagesState.messages
+      : [];
+  const chatMessages = [
+    ...(Array.isArray(activeChat?.messages) ? activeChat.messages : []),
+    ...olderChatMessages,
+    ...persistedMessages,
+  ].sort((a, b) => Number(a.sentAt || 0) - Number(b.sentAt || 0));
+  const currentUserChatName =
+    currentUser?.id === activeChat?.senderId
+      ? activeChat?.senderName || currentUser?.name || 'Usuario'
+      : activeChat?.receiverName || currentUser?.name || 'Usuario';
+
+  useEffect(() => {
+    if (!activeChatId || !isFirestoreDocId(activeChatId)) return undefined;
+
+    return onSnapshot(
+      query(
+        collection(db, 'proposals', activeChatId, 'messages'),
+        orderBy('sentAt', 'desc'),
+        limit(100)
+      ),
+      (snapshot) => {
+        const history =
+          olderMessagesStateRef.current.chatId === activeChatId
+            ? olderMessagesStateRef.current
+            : {
+                chatId: activeChatId,
+                messages: [],
+                hasMore: false,
+                isLoading: false,
+              };
+        if (history.messages.length === 0) {
+          messageCursorRef.current = {
+            chatId: activeChatId,
+            document: snapshot.docs[snapshot.docs.length - 1] || null,
+          };
+        }
+        const nextHistory = {
+          ...history,
+          hasMore:
+            history.messages.length > 0
+              ? history.hasMore
+              : snapshot.docs.length === 100,
+        };
+        olderMessagesStateRef.current = nextHistory;
+        setOlderMessagesState(nextHistory);
+        setMessagesState({
+          chatId: activeChatId,
+          messages: snapshot.docs
+            .map((document) => ({ id: document.id, ...document.data() }))
+            .reverse(),
+        });
+      },
+      (error) => {
+        console.error('Error escuchando los mensajes del chat:', error);
+        setMessageError(
+          t?.messageLoadError || 'No se pudieron cargar los mensajes del chat.'
+        );
+      }
+    );
+  }, [activeChatId, t]);
+
+  const loadOlderMessages = async () => {
+    const history = olderMessagesStateRef.current;
+    const cursor =
+      messageCursorRef.current.chatId === activeChatId
+        ? messageCursorRef.current.document
+        : null;
+    if (
+      !activeChatId ||
+      !isFirestoreDocId(activeChatId) ||
+      history.chatId !== activeChatId ||
+      !history.hasMore ||
+      !cursor ||
+      history.isLoading
+    ) {
+      return;
+    }
+
+    const loadingHistory = { ...history, isLoading: true };
+    olderMessagesStateRef.current = loadingHistory;
+    setOlderMessagesState(loadingHistory);
+    setMessageError('');
+    try {
+      const olderPage = await getDocs(
+        query(
+          collection(db, 'proposals', activeChatId, 'messages'),
+          orderBy('sentAt', 'desc'),
+          startAfter(cursor),
+          limit(100)
+        )
+      );
+      const pageMessages = olderPage.docs
+        .map((document) => ({ id: document.id, ...document.data() }))
+        .reverse();
+      const currentHistory = olderMessagesStateRef.current;
+      const loadedIds = new Set(currentHistory.messages.map((message) => message.id));
+      const uniquePageMessages = pageMessages.filter(
+        (message) => !loadedIds.has(message.id)
+      );
+      if (olderPage.docs.length > 0) {
+        messageCursorRef.current = {
+          chatId: activeChatId,
+          document: olderPage.docs[olderPage.docs.length - 1],
+        };
+      }
+      const nextHistory = {
+        ...currentHistory,
+        messages: [...uniquePageMessages, ...currentHistory.messages],
+        hasMore: olderPage.docs.length === 100,
+        isLoading: false,
+      };
+      if (uniquePageMessages.length > 0) {
+        skipNextChatScrollRef.current = true;
+      }
+      olderMessagesStateRef.current = nextHistory;
+      setOlderMessagesState(nextHistory);
+    } catch (error) {
+      console.error('Error cargando mensajes anteriores:', error);
+      setMessageError(
+        t?.messageLoadError || 'No se pudieron cargar los mensajes anteriores.'
+      );
+      const failedHistory = { ...olderMessagesStateRef.current, isLoading: false };
+      olderMessagesStateRef.current = failedHistory;
+      setOlderMessagesState(failedHistory);
+    }
+  };
 
   useEffect(() => {
     if (
@@ -264,8 +421,12 @@ export default function MessagesView({
   }, [activeChat, currentUser?.id, setProposals]);
 
   useEffect(() => {
+    if (skipNextChatScrollRef.current) {
+      skipNextChatScrollRef.current = false;
+      return;
+    }
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [activeChat?.messages?.length, activeChatId]);
+  }, [chatMessages.length, activeChatId]);
 
   const getCounterpartInfo = (prop) => {
     const sentByMe = isSentByMe(prop);
@@ -496,13 +657,12 @@ export default function MessagesView({
     const messageText = chatMessageInput.trim();
     const newMsg = {
       senderId: currentUser.id,
-      sender: currentUser.name,
+      sender: currentUserChatName,
       text: messageText,
       time: t?.justNow || 'Hace un momento',
       sentAt: getCurrentTimestamp(),
     };
 
-    const nextMessages = [...(activeChat.messages || []), newMsg];
     const counterpartId = activeCounterpart?.id;
     const readBy = {
       ...activeChat.readBy,
@@ -520,8 +680,7 @@ export default function MessagesView({
     setChatMessageInput('');
     chatMessageInputRef.current?.focus();
     try {
-      await updateDoc(doc(db, 'proposals', activeChat.id), {
-        messages: nextMessages,
+      await appendProposalMessage(activeChat.id, newMsg, {
         readBy,
         ...(shouldUnhideCounterpart ? { hiddenBy } : {}),
       });
@@ -530,7 +689,7 @@ export default function MessagesView({
           proposal.id === activeChat.id
             ? {
                 ...proposal,
-                messages: nextMessages,
+                lastMessage: newMsg,
                 readBy,
                 ...(shouldUnhideCounterpart ? { hiddenBy } : {}),
               }
@@ -599,7 +758,7 @@ export default function MessagesView({
 
     const confirmationMsg = {
       senderId: currentUser.id,
-      sender: currentUser.name || 'Usuario',
+      sender: currentUserChatName,
       text: systemText,
       time: t?.justNow || 'Hace un momento',
       sentAt: getCurrentTimestamp(),
@@ -621,16 +780,15 @@ export default function MessagesView({
       confirmations: nextConfirmations,
       status: bothConfirmed ? 'completed' : activeChat.status || 'accepted',
       completedAt: bothConfirmed ? getCurrentTimestamp() : activeChat.completedAt,
-      messages: [...(activeChat.messages || []), confirmationMsg],
+      lastMessage: confirmationMsg,
       readBy,
       ...(shouldUnhideCounterpart ? { hiddenBy } : {}),
     };
 
     try {
       if (isFirestoreDocId(activeChat.id)) {
-        await updateDoc(doc(db, 'proposals', activeChat.id), {
+        await appendProposalMessage(activeChat.id, confirmationMsg, {
           confirmations: nextConfirmations,
-          messages: nextProposal.messages,
           readBy,
           ...(shouldUnhideCounterpart ? { hiddenBy } : {}),
           ...(bothConfirmed
@@ -667,7 +825,7 @@ export default function MessagesView({
     }
   };
 
-const handleConfirmBlockUser = () => {
+const handleConfirmBlockUser = async () => {
     if (!activeChat || !activeCounterpart) return;
 
     if (activeCounterpart.id) {
@@ -676,65 +834,23 @@ const handleConfirmBlockUser = () => {
       );
     }
 
-    if (onBlockUser) {
-      onBlockUser(activeCounterpart.id, activeChat);
-    }
-
-    const blockMsg = {
-      senderId: currentUser.id,
-      sender: currentUser.name || 'Usuario',
-      text: (
-        t?.userBlockedSystemMsg ||
-        'Bloqueaste a {name}. Ya no podrán enviarse mensajes ni nuevas propuestas.'
-      ).replace('{name}', activeCounterpart.name || 'este usuario'),
-      time: t?.justNow || 'Hace un momento',
-      sentAt: getCurrentTimestamp(),
-    };
-
-    const nextMessages = [...(activeChat.messages || []), blockMsg];
-
-    if (setProposals) {
-      setProposals((prev) =>
-        prev.map((prop) =>
-          prop.id === activeChat.id
-            ? {
-                ...prop,
-                blocked: true,
-                blockedBy: currentUser?.id || true,
-                messages: nextMessages,
-              }
-            : prop
-        )
-      );
-    }
-
-    if (isFirestoreDocId(activeChat.id)) {
-      updateDoc(doc(db, 'proposals', activeChat.id), {
-        blocked: true,
-        blockedBy: currentUser?.id || true,
-        messages: nextMessages,
-      }).catch((err) =>
-        console.error('Error guardando bloqueo en propuesta:', err)
-      );
-    }
+    await onBlockUser?.(activeCounterpart.id, activeChat);
 
     setModerationMode(null);
   };
 
-  const handleUnblockUser = () => {
+  const handleUnblockUser = async () => {
     if (!activeChat || !activeCounterpart) return;
 
     if (activeCounterpart.id) {
       setLocalBlockedIds((prev) => prev.filter((id) => id !== activeCounterpart.id));
     }
 
-    if (onUnblockUser) {
-      onUnblockUser(activeCounterpart.id);
-    }
+    await onUnblockUser?.(activeCounterpart.id);
 
     const unblockMsg = {
       senderId: currentUser.id,
-      sender: currentUser.name || 'Usuario',
+      sender: currentUserChatName,
       text: (
         t?.userUnblockedSystemMsg ||
         'Desbloqueaste a {name}. Ya podés volver a enviar mensajes.'
@@ -743,45 +859,42 @@ const handleConfirmBlockUser = () => {
       sentAt: getCurrentTimestamp(),
     };
 
-    const nextMessages = [...(activeChat.messages || []), unblockMsg];
-
-    if (setProposals) {
-      setProposals((prev) =>
-        prev.map((prop) =>
-          prop.id === activeChat.id
-            ? {
-                ...prop,
-                blocked: false,
-                blockedBy: null,
-                messages: nextMessages,
-              }
-            : prop
-        )
-      );
-    }
-
-    if (isFirestoreDocId(activeChat.id)) {
-      updateDoc(doc(db, 'proposals', activeChat.id), {
+    try {
+      await appendProposalMessage(activeChat.id, unblockMsg, {
         blocked: false,
         blockedBy: null,
-        messages: nextMessages,
-      }).catch((err) =>
-        console.error('Error guardando desbloqueo en propuesta:', err)
+      });
+      setProposals?.((prev) =>
+        prev.map((proposal) =>
+          proposal.id === activeChat.id
+            ? {
+                ...proposal,
+                blocked: false,
+                blockedBy: null,
+                lastMessage: unblockMsg,
+              }
+            : proposal
+        )
+      );
+    } catch (error) {
+      console.error('Error guardando desbloqueo en propuesta:', error);
+      setMessageError(
+        t?.messageSendError || 'No se pudo guardar el mensaje. Intentá nuevamente.'
       );
     }
 
     setModerationMode(null);
   };
 
-  const handleSubmitReport = (e) => {
+  const handleSubmitReport = async (e) => {
     e.preventDefault();
     if (!activeChat || !activeCounterpart) return;
 
     const reasonObj =
       REPORT_REASONS.find((r) => r.id === reportReason) || REPORT_REASONS[0];
 
-    if (onReportUser) {
-      onReportUser({
+    try {
+      await onReportUser?.({
         targetUserId: activeCounterpart.id,
         targetUserName: activeCounterpart.name,
         proposalId: activeChat.id,
@@ -791,45 +904,40 @@ const handleConfirmBlockUser = () => {
         note: reportNote.trim(),
         createdAt: getCurrentTimestamp(),
       });
-    }
 
-    const reportMsg = {
-      senderId: currentUser.id,
-      sender: currentUser.name || 'Usuario',
-      text:
-        t?.reportSentSystemMsg ||
-        'Enviaste un reporte sobre este intercambio. Si necesitás distancia, también podés bloquear al usuario.',
-      time: t?.justNow || 'Hace un momento',
-      sentAt: getCurrentTimestamp(),
-    };
-
-    const nextMessages = [...(activeChat.messages || []), reportMsg];
-
-    if (setProposals) {
-      setProposals((prev) =>
-        prev.map((prop) =>
-          prop.id === activeChat.id
-            ? {
-                ...prop,
-                reported: true,
-                messages: nextMessages,
-              }
-            : prop
-        )
+      const reportMsg = {
+        senderId: currentUser.id,
+        sender: currentUserChatName,
+        text:
+          t?.reportSentSystemMsg ||
+          'Enviaste un reporte sobre este intercambio. Si necesitás distancia, también podés bloquear al usuario.',
+        time: t?.justNow || 'Hace un momento',
+        sentAt: getCurrentTimestamp(),
+      };
+      setReportNote('');
+      setModerationMode(null);
+      try {
+        await appendProposalMessage(activeChat.id, reportMsg, { reported: true });
+        setProposals?.((prev) =>
+          prev.map((proposal) =>
+            proposal.id === activeChat.id
+              ? { ...proposal, reported: true, lastMessage: reportMsg }
+              : proposal
+          )
+        );
+      } catch (error) {
+        console.error('Error agregando la notificación al chat:', error);
+        setMessageError(
+          t?.reportSentWithoutChatNotice ||
+            'El reporte se envió, pero no se pudo añadir el aviso al chat.'
+        );
+      }
+    } catch (error) {
+      console.error('Error enviando el reporte desde el chat:', error);
+      setMessageError(
+        t?.reportSubmitError || 'No se pudo enviar el reporte. Intentá nuevamente.'
       );
     }
-
-    if (isFirestoreDocId(activeChat.id)) {
-      updateDoc(doc(db, 'proposals', activeChat.id), {
-        reported: true,
-        messages: nextMessages,
-      }).catch((err) =>
-        console.error('Error guardando reporte en propuesta:', err)
-      );
-    }
-
-    setReportNote('');
-    setModerationMode(null);
   };
 
   const myConfirmed = Boolean(
@@ -885,7 +993,8 @@ const handleConfirmBlockUser = () => {
 
   const renderProposalCard = (prop, isClosedItem = false) => {
     const counterpart = getCounterpartInfo(prop);
-    const lastMsg = prop.messages?.[prop.messages.length - 1];
+    const lastMsg =
+      prop.lastMessage || prop.messages?.[prop.messages.length - 1];
     const badge = getHeaderStatusBadge(prop);
     const isUnread = currentUser?.id
       ? prop.readBy
@@ -955,7 +1064,7 @@ const handleConfirmBlockUser = () => {
 
       {activeChat ? (
         <>
-        <div className="bg-white border border-[#E5E0F5] rounded-3xl flex flex-col h-[calc(100dvh-17rem)] min-h-[16rem] sm:h-[calc(100dvh-14rem)] sm:min-h-[20rem] shadow-sm overflow-hidden animate-modal-pop">
+        <div className="bg-white border border-[#E5E0F5] rounded-3xl flex flex-col h-[calc(100dvh-17rem)] min-h-64 sm:h-[calc(100dvh-14rem)] sm:min-h-80 shadow-sm overflow-hidden animate-modal-pop">
           {/* Cabecera del chat */}
           <div className="p-4 border-b border-[#E5E0F5] flex items-center justify-between gap-2 bg-[#F5F3FF]">
             <div className="flex items-center gap-2.5 min-w-0">
@@ -1269,7 +1378,27 @@ const handleConfirmBlockUser = () => {
 
           {/* Mensajes */}
           <div className="flex-1 min-h-0 p-4 overflow-y-auto space-y-3 bg-white">
-            {(activeChat.messages || []).map((m, idx) => {
+           {olderMessagesState.chatId === activeChatId &&
+             olderMessagesState.hasMore && (
+               <div className="flex justify-center">
+                 <button
+                   type="button"
+                   onClick={loadOlderMessages}
+                   disabled={olderMessagesState.isLoading}
+                   className="inline-flex items-center gap-2 rounded-full border border-[#E5E0F5] bg-white px-4 py-2 text-xs font-bold text-[#5B3DF5] hover:bg-[#F5F3FF] disabled:opacity-60"
+                 >
+                   {olderMessagesState.isLoading ? (
+                     <Loader2 className="h-4 w-4 animate-spin" />
+                   ) : (
+                     <RefreshCw className="h-4 w-4" />
+                   )}
+                   {olderMessagesState.isLoading
+                     ? t?.loading || 'Cargando...'
+                     : t?.loadOlderMessages || 'Cargar mensajes anteriores'}
+                 </button>
+               </div>
+             )}
+            {chatMessages.map((m, idx) => {
               if (m.isSystem || m.senderId === 'system') {
                 return (
                   <div key={idx} className="flex justify-center animate-slide-step">

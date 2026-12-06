@@ -407,6 +407,10 @@ export default function ProfileHeaderCard({
               className="w-full bg-[#F5F3FF] border border-[#E5E0F5] rounded-2xl px-3.5 py-2.5 text-xs text-[#18181B] focus:outline-none focus:border-[#5B3DF5] focus:bg-white transition-colors"
               placeholder="Ej. Delmenhorst, Bremen..."
             />
+            <p className="mt-1.5 text-[11px] leading-relaxed text-[#6B7280]">
+              {t?.publicLocationPrivacyNote ||
+                'La ciudad será visible públicamente; la ubicación de tus publicaciones se muestra de forma aproximada.'}
+            </p>
 
             {citySuggestions.length > 0 && (
               <ul className="absolute z-50 left-0 right-0 bg-white border border-[#E5E0F5] rounded-2xl shadow-lg mt-1 max-h-40 overflow-y-auto text-left animate-slide-step">

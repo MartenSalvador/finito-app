@@ -27,6 +27,8 @@ export default function UserProfileView({
   users = [],
   puzzles = [],
   completedPuzzles = [],
+  completedPuzzlePageState = { hasMore: false, isLoading: false },
+  onLoadMoreCompletedPuzzles,
   badgesCatalog = [],
   userBadges = {},
   currentUser,
@@ -81,9 +83,7 @@ export default function UserProfileView({
 
   const unlockedBadges = badgesCatalog.filter((badge) => unlockedBadgeIds.includes(badge.id));
 
-  const locationText = [profileUser.city, profileUser.cp ? `(${profileUser.cp})` : '']
-    .filter(Boolean)
-    .join(' ');
+  const locationText = profileUser.city || '';
 
   return (
     <div className="space-y-6 animate-fade-in">
@@ -241,6 +241,9 @@ export default function UserProfileView({
           <CompletedGallerySection
             userId={profileUser.id}
             completedPuzzles={completedPuzzles}
+            hasMore={completedPuzzlePageState.hasMore}
+            isLoadingMore={completedPuzzlePageState.isLoading}
+            onLoadMore={() => onLoadMoreCompletedPuzzles?.(profileUser.id)}
             onSelectPuzzle={setSelectedCompletedPuzzle}
             allowUpload={false}
             t={t}

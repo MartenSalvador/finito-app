@@ -1,8 +1,37 @@
-import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
-import { auth, storage } from '../firebase/config';
+import {
+  deleteObject,
+  getDownloadURL,
+  ref,
+  uploadBytes,
+} from 'firebase/storage';
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  query,
+  where,
+} from 'firebase/firestore';
+import { auth, db, storage } from '../firebase/config';
 
 const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024;
 const MAX_IMAGE_DIMENSION = 2400;
+
+function containsMatchingUrl(value, urls, matches) {
+  if (typeof value === 'string') {
+    if (urls.has(value)) matches.add(value);
+    return;
+  }
+  if (Array.isArray(value)) {
+    value.forEach((item) => containsMatchingUrl(item, urls, matches));
+    return;
+  }
+  if (value && typeof value === 'object') {
+    Object.values(value).forEach((item) =>
+      containsMatchingUrl(item, urls, matches)
+    );
+  }
+}
 
 async function compressImageFile(file) {
   if (typeof createImageBitmap !== 'function') {
@@ -92,4 +121,120 @@ export async function uploadImageFile(file, folder = 'puzzles') {
 
   await uploadBytes(storageRef, uploadFile, { contentType: uploadFile.type });
   return getDownloadURL(storageRef);
+}
+
+export async function deleteStorageImagesIfUnreferenced(userId, imageUrls) {
+  if (!userId || !Array.isArray(imageUrls) || imageUrls.length === 0) return;
+
+  const bucket = storage.app.options.storageBucket;
+  const storageRefs = new Map();
+  for (const imageUrl of imageUrls) {
+    let parsedUrl;
+    try {
+      parsedUrl = new URL(imageUrl);
+    } catch {
+      continue;
+    }
+    if (
+      !bucket ||
+      !['firebasestorage.googleapis.com', 'firebasestorage.app'].includes(
+        parsedUrl.hostname
+      ) ||
+      !parsedUrl.pathname.includes(`/b/${bucket}/o/`)
+    ) {
+      continue;
+    }
+    const storageRef = ref(storage, imageUrl);
+    if (
+      [
+        `puzzles/${userId}/`,
+        `completedPuzzles/${userId}/`,
+        `users/${userId}/`,
+      ].some((prefix) => storageRef.fullPath.startsWith(prefix))
+    ) {
+      storageRefs.set(imageUrl, storageRef);
+    }
+  }
+
+  if (storageRefs.size === 0) return;
+
+  const [puzzleImageRefs, puzzleGalleryRefs, completedImageRefs, profileImageRefs] =
+    await Promise.all([
+      getDocs(query(collection(db, 'puzzles'), where('image', 'in', imageUrls))),
+      Promise.all(
+        imageUrls.map((imageUrl) =>
+          getDocs(
+            query(
+              collection(db, 'puzzles'),
+              where('images', 'array-contains', imageUrl)
+            )
+          )
+        )
+      ),
+      getDocs(query(collection(db, 'completedPuzzles'), where('image', 'in', imageUrls))),
+      getDocs(
+        query(collection(db, 'publicProfiles'), where('avatar', 'in', imageUrls))
+      ),
+    ]);
+
+  const referencedUrls = new Set([
+    ...puzzleImageRefs.docs.map((document) => document.data().image),
+    ...puzzleGalleryRefs.flatMap((page) =>
+      page.docs.flatMap((document) => document.data().images || [])
+    ),
+    ...completedImageRefs.docs.map((document) => document.data().image),
+    ...profileImageRefs.docs.map((document) => document.data().avatar),
+  ]);
+  const privateProfile = await getDoc(doc(db, 'users', userId));
+  const privateAvatar = privateProfile.data()?.avatar;
+  if (typeof privateAvatar === 'string') referencedUrls.add(privateAvatar);
+
+  const profileImageUrls = new Set(
+    Array.from(storageRefs.entries())
+      .filter(([, storageRef]) =>
+        storageRef.fullPath.startsWith(`users/${userId}/`)
+      )
+      .map(([imageUrl]) => imageUrl)
+  );
+  if (profileImageUrls.size > 0) {
+    const snapshots = await Promise.all(
+      ['trades', 'proposals'].flatMap((collectionName) => [
+        getDocs(
+          query(
+            collection(db, collectionName),
+            where('senderId', '==', userId)
+          )
+        ),
+        getDocs(
+          query(
+            collection(db, collectionName),
+            where('receiverId', '==', userId)
+          )
+        ),
+      ])
+    );
+    snapshots.forEach((snapshot) =>
+      snapshot.docs.forEach((document) =>
+        containsMatchingUrl(
+          document.data(),
+          profileImageUrls,
+          referencedUrls
+        )
+      )
+    );
+  }
+
+  await Promise.all(
+    imageUrls.map(async (imageUrl) => {
+      if (referencedUrls.has(imageUrl)) return;
+      const storageRef = storageRefs.get(imageUrl);
+      if (!storageRef) return;
+
+      try {
+        await deleteObject(storageRef);
+      } catch (error) {
+        if (error?.code !== 'storage/object-not-found') throw error;
+      }
+    })
+  );
 }

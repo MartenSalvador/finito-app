@@ -38,13 +38,13 @@ npm run test:watch
 
 El build de Vite genera el sitio estatico en `dist/`; Firebase Hosting esta
 configurado para servir la aplicacion y redirigir las rutas al punto de entrada.
-Inicia sesion en Firebase CLI y publica el frontend junto con las reglas de
-Firestore:
+Inicia sesion en Firebase CLI. Si tambien vas a publicar cambios de reglas,
+primero sigue el orden de migracion indicado en la seccion Firebase:
 
 ```bash
 firebase login
 npm run build
-firebase deploy --only hosting,firestore:rules --project finito-app-f3a4c
+firebase deploy --only hosting --project finito-app-f3a4c
 ```
 
 El archivo `.env.local` debe estar presente al ejecutar el build para que Vite
@@ -54,11 +54,64 @@ incluya la configuracion publica de Firebase. No subas ese archivo al repositori
 
 Las reglas de Firestore y Storage estan en `firestore.rules` y `storage.rules`.
 La coleccion `users` guarda datos privados; `publicProfiles` solo contiene los
-campos publicos necesarios para mostrar perfiles. Las cuentas existentes se
-sincronizan a `publicProfiles` cuando su titular vuelve a iniciar sesion.
+campos publicos necesarios para mostrar perfiles. La ciudad es publica; los
+rompecabezas usan coordenadas redondeadas a dos decimales y no publican el
+codigo postal. Los documentos antiguos se pueden limpiar con el script de
+migracion descrito abajo.
 Los mensajes del formulario de sugerencias se guardan en la coleccion privada
-`feedback`; revisalos en Firebase Console > Firestore Database > Data. Cada
-mensaje queda vinculado a su cuenta y se borra al eliminarla.
+`feedback`. La bandeja de administracion dentro de la app requiere el custom
+claim `admin`; los mensajes no se envian por correo. Cada mensaje queda
+vinculado a su cuenta y se borra al eliminarla.
+
+### Migrar datos existentes y habilitar administracion
+
+Los scripts usan Firebase Admin SDK y Application Default Credentials. Inicia
+sesion localmente con una cuenta que tenga permisos de administrador del
+proyecto; no guardes claves de servicio en el repositorio:
+
+```powershell
+gcloud auth application-default login
+$env:FIREBASE_PROJECT_ID="finito-app-f3a4c"
+npm run admin:migrate-public-location
+```
+
+El primer comando solo informa cuántos documentos cambiaria. Luego de revisar
+el resultado, ejecutalo con `--apply` para quitar `cp`, `lat` y `lon` de los
+perfiles publicos y redondear las coordenadas de las publicaciones:
+
+```powershell
+npm run admin:migrate-public-location -- --apply
+```
+
+Antes de desplegar las reglas nuevas, completa esa migracion. Luego publica
+primero las reglas y despues el frontend para que los mensajes nuevos del chat
+puedan escribirse en la subcoleccion:
+
+```powershell
+firebase deploy --only firestore:rules --project finito-app-f3a4c
+npm run build
+firebase deploy --only hosting --project finito-app-f3a4c
+```
+
+Los clientes que aun tengan una version antigua deberan recargar la pagina para
+usar el nuevo formato de mensajes.
+
+Otorga acceso a la bandeja usando el UID de Firebase Authentication del
+administrador. Para retirar el permiso, reemplaza `grant` por `revoke`:
+
+```powershell
+npm run admin:set-claim -- <firebase-auth-uid> grant
+```
+
+El usuario debe cerrar y volver a iniciar sesion para recibir el claim. Las
+reglas de Firestore, no solo la interfaz, limitan la lectura y actualizacion de
+la bandeja a cuentas con ese claim.
+
+Los chats existentes conservan sus mensajes anteriores en el documento de la
+propuesta; los mensajes nuevos se guardan en
+`proposals/{proposalId}/messages`. No hace falta migrar manualmente el historial.
+Las fotos asociadas a intercambios se conservan cuando un registro del chat
+todavia puede necesitarlas.
 
 Para ejecutar las pruebas de reglas en los emuladores (no toca el proyecto remoto):
 

@@ -10,7 +10,9 @@
     "test": "vitest run",
     "test:rules": "firebase --config firebase.json emulators:exec --only auth,firestore,storage --project demo-finito \"node scripts/test-firestore-rules.js && node scripts/test-storage-rules.js\"",
     "test:watch": "vitest",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "admin:set-claim": "node scripts/set-admin-claim.js",
+    "admin:migrate-public-location": "node scripts/migrate-public-location.js"
   },
   "dependencies": {
     "firebase": "^13.4.0",
@@ -32,6 +34,7 @@
     "eslint": "^10.14.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.5.7",
+    "firebase-admin": "^14.5.1",
     "globals": "^17.13.0",
     "jsdom": "^29.1.1",
     "postcss": "^8.5.33",

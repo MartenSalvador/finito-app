@@ -103,5 +103,8 @@ describe('PublishView image uploads', () => {
       'https://storage.example/first.jpg',
       'https://storage.example/second.jpg',
     ]);
+    expect(addDocMock.mock.calls[0][1]).not.toHaveProperty('cp');
+    expect(addDocMock.mock.calls[0][1].lat).toBe(53.05);
+    expect(addDocMock.mock.calls[0][1].lon).toBe(8.63);
   });
 });

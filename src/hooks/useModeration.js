@@ -9,6 +9,7 @@ import {
   updateDoc,
 } from 'firebase/firestore';
 import { db } from '../firebase/config';
+import { appendProposalMessage } from '../utils/chatMessages';
 
 const BLOCKS_STORAGE_KEY = 'finito_blocked_users_v1';
 const REPORTS_STORAGE_KEY = 'finito_user_reports_v1';
@@ -197,15 +198,18 @@ export function useModeration({
                 m.text === sysMsg.text &&
                 (m.isSystem || m.senderId === currentUser.id)
             );
-            const nextMsgs = alreadyHasBlockMsg
-              ? currentMsgs
-              : [...currentMsgs, sysMsg];
+            const senderName =
+              prop.senderId === currentUser.id
+                ? prop.senderName
+                : prop.receiverName;
+            const blockMessage = { ...sysMsg, sender: senderName || sysMsg.sender };
+            const alreadyRecorded =
+              alreadyHasBlockMsg || prop.lastMessage?.text === sysMsg.text;
 
-            if (isFirestoreDocId(prop.id)) {
-              updateDoc(doc(db, 'proposals', prop.id), {
+            if (isFirestoreDocId(prop.id) && !alreadyRecorded) {
+              appendProposalMessage(prop.id, blockMessage, {
                 blocked: true,
                 blockedBy: currentUser.id,
-                messages: nextMsgs,
               }).catch((err) =>
                 console.error('Error actualizando chat por bloqueo:', err)
               );
@@ -221,20 +225,27 @@ export function useModeration({
 
             if (!involvedUser) return prop;
 
-            const currentMsgs = Array.isArray(prop.messages) ? prop.messages : [];
-            const alreadyHasBlockMsg = currentMsgs.some(
+            const hasLegacyBlockMessage = (Array.isArray(prop.messages)
+              ? prop.messages
+              : []
+            ).some(
               (m) =>
                 m.text === sysMsg.text &&
                 (m.isSystem || m.senderId === currentUser.id)
             );
+            const alreadyRecorded =
+              hasLegacyBlockMessage || prop.lastMessage?.text === sysMsg.text;
+            const senderName =
+              prop.senderId === currentUser.id
+                ? prop.senderName
+                : prop.receiverName;
+            const blockMessage = { ...sysMsg, sender: senderName || sysMsg.sender };
 
             return {
               ...prop,
               blocked: true,
               blockedBy: currentUser.id,
-              messages: alreadyHasBlockMsg
-                ? currentMsgs
-                : [...currentMsgs, sysMsg],
+              ...(alreadyRecorded ? {} : { lastMessage: blockMessage }),
             };
           });
         });
@@ -330,7 +341,14 @@ export function useModeration({
         return savedReport;
       } catch (err) {
         console.error('Error enviando reporte a Firestore:', err);
-        return optimisticReport;
+        setReportsByUser((prev) => {
+          const currentList = Array.isArray(prev[userKey]) ? prev[userKey] : [];
+          return {
+            ...prev,
+            [userKey]: currentList.filter((item) => item.id !== tempId),
+          };
+        });
+        throw err;
       }
     },
     [currentUser?.id, currentUser?.name, userKey]

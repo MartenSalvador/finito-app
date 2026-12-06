@@ -3,10 +3,26 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 const docMock = vi.hoisted(() => vi.fn());
 const updateDocMock = vi.hoisted(() => vi.fn());
+const collectionMock = vi.hoisted(() => vi.fn());
+const getDocsMock = vi.hoisted(() => vi.fn());
+const onSnapshotMock = vi.hoisted(() => vi.fn());
+const startAfterMock = vi.hoisted(() => vi.fn((document) => ({ startAfter: document })));
+const writeBatchMock = vi.hoisted(() => vi.fn());
+const batchSetMock = vi.hoisted(() => vi.fn());
+const batchUpdateMock = vi.hoisted(() => vi.fn());
+const batchCommitMock = vi.hoisted(() => vi.fn());
 
 vi.mock('firebase/firestore', () => ({
+  collection: collectionMock,
   doc: docMock,
+  getDocs: getDocsMock,
+  limit: vi.fn((value) => ({ limit: value })),
+  onSnapshot: onSnapshotMock,
+  orderBy: vi.fn((...args) => ({ orderBy: args })),
+  query: vi.fn((...args) => ({ query: args })),
+  startAfter: startAfterMock,
   updateDoc: updateDocMock,
+  writeBatch: writeBatchMock,
 }));
 
 vi.mock('../firebase/config', () => ({ db: {} }));
@@ -46,9 +62,32 @@ describe('MessagesView chat persistence', () => {
       value: vi.fn(),
     });
     docMock.mockReset();
-    docMock.mockImplementation((_, collection, id) => ({ collection, id }));
+    docMock.mockImplementation((...args) =>
+      args.length === 1
+        ? { collection: args[0], id: 'message-new' }
+        : { collection: args[1], id: args[2] }
+    );
+    collectionMock.mockReset();
+    collectionMock.mockImplementation((...args) => ({ collection: args }));
+    getDocsMock.mockReset().mockResolvedValue({ docs: [] });
+    onSnapshotMock.mockReset();
+    onSnapshotMock.mockImplementation((_, callback) => {
+      callback?.({ docs: [] });
+      return vi.fn();
+    });
+    startAfterMock.mockClear();
     updateDocMock.mockReset();
     updateDocMock.mockResolvedValue();
+    batchSetMock.mockReset();
+    batchUpdateMock.mockReset();
+    batchCommitMock.mockReset();
+    batchCommitMock.mockResolvedValue();
+    writeBatchMock.mockReset();
+    writeBatchMock.mockReturnValue({
+      set: batchSetMock,
+      update: batchUpdateMock,
+      commit: batchCommitMock,
+    });
   });
 
   afterEach(() => {
@@ -76,6 +115,41 @@ describe('MessagesView chat persistence', () => {
     expect(document.activeElement).toBe(
       screen.getByPlaceholderText('Escribí un mensaje...')
     );
+  });
+
+  it('loads older chat messages from the subcollection on demand', async () => {
+    const latestDocs = Array.from({ length: 100 }, (_, index) => ({
+      id: `message-${index}`,
+      data: () => ({
+        senderId: 'user-b',
+        sender: 'Beto',
+        text: `Mensaje ${index}`,
+        sentAt: 100 - index,
+      }),
+    }));
+    const olderDocument = {
+      id: 'message-older',
+      data: () => ({
+        senderId: 'user-b',
+        sender: 'Beto',
+        text: 'Mensaje anterior',
+        sentAt: 0,
+      }),
+    };
+    onSnapshotMock.mockImplementation((_, callback) => {
+      callback?.({ docs: latestDocs });
+      return vi.fn();
+    });
+    getDocsMock.mockResolvedValue({ docs: [olderDocument] });
+    renderChat('tAbCdEfGhIjKlMnOpQrS');
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Cargar mensajes anteriores' })
+    );
+
+    expect(await screen.findByText('Mensaje anterior')).toBeTruthy();
+    expect(getDocsMock).toHaveBeenCalledOnce();
+    expect(startAfterMock).toHaveBeenCalledWith(latestDocs[latestDocs.length - 1]);
   });
 
   it('inserts a selected emoji into the chat message input', () => {
@@ -122,12 +196,11 @@ describe('MessagesView chat persistence', () => {
     const sentAt = new Date('2026-11-28T16:40:00.000Z').getTime();
     vi.spyOn(Date, 'now').mockReturnValue(sentAt);
     let finishUpdate;
-    updateDocMock.mockImplementation((_, payload) =>
-      payload.messages
-        ? new Promise((resolve) => {
-            finishUpdate = resolve;
-          })
-        : Promise.resolve()
+    batchCommitMock.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finishUpdate = resolve;
+        })
     );
     renderChat('tAbCdEfGhIjKlMnOpQrS');
 
@@ -138,24 +211,31 @@ describe('MessagesView chat persistence', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Enviar' }));
 
-    expect(docMock).toHaveBeenCalledWith(
-      {},
-      'proposals',
-      'tAbCdEfGhIjKlMnOpQrS'
+    expect(collectionMock).toHaveBeenCalledWith(
+      { collection: 'proposals', id: 'tAbCdEfGhIjKlMnOpQrS' },
+      'messages'
     );
-    expect(updateDocMock).toHaveBeenCalledWith(
+    expect(batchSetMock).toHaveBeenCalledWith(
+      { collection: expect.any(Object), id: 'message-new' },
+      {
+        senderId: 'user-a',
+        sender: 'Ana',
+        text: 'Hola, coordinemos el intercambio.',
+        time: 'Hace un momento',
+        sentAt,
+      }
+    );
+    expect(batchUpdateMock).toHaveBeenCalledWith(
       { collection: 'proposals', id: 'tAbCdEfGhIjKlMnOpQrS' },
       {
-        messages: [
-          {
-            senderId: 'user-a',
-            sender: 'Ana',
-            text: 'Hola, coordinemos el intercambio.',
-            time: 'Hace un momento',
-            sentAt,
-          },
-        ],
         readBy: { 'user-a': true, 'user-b': false },
+        lastMessage: {
+          senderId: 'user-a',
+          sender: 'Ana',
+          text: 'Hola, coordinemos el intercambio.',
+          time: 'Hace un momento',
+          sentAt,
+        },
       }
     );
     expect(focus).toHaveBeenCalled();
@@ -197,13 +277,13 @@ describe('MessagesView chat persistence', () => {
 
     await waitFor(() =>
       expect(
-        updateDocMock.mock.calls.some(([, fields]) => fields.confirmations)
+        batchUpdateMock.mock.calls.some(([, fields]) => fields.confirmations)
       ).toBe(true)
     );
-    const [, update] = updateDocMock.mock.calls.find(
+    const [, update] = batchUpdateMock.mock.calls.find(
       ([, fields]) => fields.confirmations
     );
-    const confirmationMessage = update.messages[0];
+    const confirmationMessage = batchSetMock.mock.calls[0][1];
 
     expect(update.confirmations).toEqual({
       'user-a': true,
@@ -247,8 +327,8 @@ describe('MessagesView chat persistence', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Enviar' }));
 
     await waitFor(() => {
-      const update = updateDocMock.mock.calls.find(
-        ([, fields]) => fields.messages
+      const update = batchUpdateMock.mock.calls.find(
+        ([, fields]) => fields.lastMessage
       )?.[1];
       expect(update?.hiddenBy).toEqual({ 'user-a': false });
       expect(update?.readBy).toEqual({ 'user-a': false, 'user-b': true });
@@ -284,7 +364,7 @@ describe('MessagesView chat persistence', () => {
     );
 
     await waitFor(() => {
-      const update = updateDocMock.mock.calls.find(
+      const update = batchUpdateMock.mock.calls.find(
         ([, fields]) => fields.confirmations
       )?.[1];
       expect(update?.hiddenBy).toEqual({ 'user-a': false });
@@ -295,7 +375,7 @@ describe('MessagesView chat persistence', () => {
   it('explains that Firestore rules must be updated if reactivating a hidden chat is denied', async () => {
     const permissionError = new Error('Missing or insufficient permissions');
     permissionError.code = 'permission-denied';
-    updateDocMock.mockRejectedValue(permissionError);
+    batchCommitMock.mockRejectedValue(permissionError);
     vi.spyOn(console, 'error').mockImplementation(() => {});
     render(
       <MessagesView
@@ -359,7 +439,7 @@ describe('MessagesView chat persistence', () => {
     );
 
     await waitFor(() => expect(onConfirmTrade).toHaveBeenCalledOnce());
-    const [, update] = updateDocMock.mock.calls.find(
+    const [, update] = batchUpdateMock.mock.calls.find(
       ([, fields]) => fields.confirmations
     );
     expect(update.confirmations).toEqual({
@@ -487,7 +567,7 @@ describe('MessagesView chat persistence', () => {
   });
 
   it('keeps the message and reports the error when Firestore rejects it', async () => {
-    updateDocMock.mockRejectedValue(new Error('permission-denied'));
+    batchCommitMock.mockRejectedValue(new Error('permission-denied'));
     vi.spyOn(console, 'error').mockImplementation(() => {});
     renderChat('tAbCdEfGhIjKlMnOpQrS');
 

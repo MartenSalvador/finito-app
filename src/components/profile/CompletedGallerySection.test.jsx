@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import CompletedGallerySection from './CompletedGallerySection';
 import UserTradePuzzlesGrid from '../UserTradePuzzlesGrid';
@@ -90,6 +90,21 @@ describe('CompletedGallerySection', () => {
     ).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Compartir enlace' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Puzzles armados/i })).toBeNull();
+  });
+
+  it('loads older completed puzzles when another page is available', async () => {
+    const onLoadMore = vi.fn().mockResolvedValue();
+    render(
+      <CompletedGallerySection
+        userId="user-a"
+        hasMore
+        onLoadMore={onLoadMore}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cargar más' }));
+
+    await waitFor(() => expect(onLoadMore).toHaveBeenCalledOnce());
   });
 
   it('keeps entered data and shows an error when saving fails', async () => {

@@ -52,6 +52,33 @@ async function deleteQueryDocs(queries) {
   }
 }
 
+async function deleteProposalMessages(userId) {
+  const proposalQueries = [
+    query(collection(db, 'proposals'), where('senderId', '==', userId)),
+    query(collection(db, 'proposals'), where('receiverId', '==', userId)),
+  ];
+  const proposalPages = await Promise.all(proposalQueries.map((q) => getDocs(q)));
+  const proposalRefs = new Map();
+  proposalPages.forEach((page) =>
+    page.docs.forEach((proposal) => proposalRefs.set(proposal.ref.path, proposal.ref))
+  );
+
+  const messagePages = await Promise.all(
+    Array.from(proposalRefs.values()).map((proposalRef) =>
+      getDocs(collection(proposalRef, 'messages'))
+    )
+  );
+  const messageRefs = messagePages.flatMap((page) =>
+    page.docs.map((message) => message.ref)
+  );
+
+  for (let i = 0; i < messageRefs.length; i += 450) {
+    const batch = writeBatch(db);
+    messageRefs.slice(i, i + 450).forEach((messageRef) => batch.delete(messageRef));
+    await batch.commit();
+  }
+}
+
 async function deleteStorageFolder(folderPath) {
   try {
     const folderRef = ref(storage, folderPath);
@@ -75,6 +102,7 @@ async function deleteStorageFolder(folderPath) {
 async function cleanupRemoteAccountData(userId) {
   const targetId = String(userId);
 
+  await deleteProposalMessages(targetId);
   await deleteQueryDocs([
     query(collection(db, 'puzzles'), where('userId', '==', targetId)),
     query(collection(db, 'completedPuzzles'), where('userId', '==', targetId)),

@@ -1,11 +1,13 @@
-import { useEffect, useCallback, useMemo } from 'react';
-import ExploreView from '../views/ExploreView';
-import PublishView from '../views/PublishView';
-import FavoritesView from '../views/FavoritesView';
-import MessagesView from '../views/MessagesView';
-import ProfileView from './profile/ProfileView';
-import UserProfileView from '../views/UserProfileView';
-import TradeRequestsView from '../views/TradeRequestsView';
+import { lazy, Suspense, useEffect, useCallback, useMemo } from 'react';
+
+const ExploreView = lazy(() => import('../views/ExploreView'));
+const PublishView = lazy(() => import('../views/PublishView'));
+const FavoritesView = lazy(() => import('../views/FavoritesView'));
+const MessagesView = lazy(() => import('../views/MessagesView'));
+const ProfileView = lazy(() => import('./profile/ProfileView'));
+const UserProfileView = lazy(() => import('../views/UserProfileView'));
+const TradeRequestsView = lazy(() => import('../views/TradeRequestsView'));
+const FeedbackInboxView = lazy(() => import('../views/FeedbackInboxView'));
 
 export default function MainViews({
   activeTab,
@@ -48,6 +50,13 @@ export default function MainViews({
   onOpenChat,
   onConfirmTrade,
   onSendFeedback,
+  isAdmin = false,
+  completedPuzzlePageState = { hasMore: false, isLoading: false },
+  onLoadMoreCompletedPuzzles,
+  onLoadMorePuzzles,
+  hasMorePuzzles = false,
+  isLoadingMorePuzzles = false,
+  puzzleLoadMoreError = '',
   lang,
   t,
 }) {
@@ -99,6 +108,13 @@ export default function MainViews({
       id="main-content"
       className="flex-1 max-w-4xl w-full mx-auto p-4 sm:p-6 bg-[#FFFFFF] text-[#18181B] transition-colors duration-300"
     >
+      <Suspense
+        fallback={
+          <div className="py-12 text-center text-sm text-[#6B7280]" role="status">
+            {t?.loading || 'Cargando...'}
+          </div>
+        }
+      >
       <div key={viewTransitionKey} className="animate-fade-in">
         {activeTab === 'explore' && (
           <ExploreView
@@ -109,6 +125,10 @@ export default function MainViews({
             toggleFavorite={onToggleFavorite}
             setTradeModalPuzzle={setTradeModalPuzzle}
             onOpenUserProfile={onOpenUserProfile}
+            onLoadMorePuzzles={onLoadMorePuzzles}
+            hasMorePuzzles={hasMorePuzzles}
+            isLoadingMorePuzzles={isLoadingMorePuzzles}
+            puzzleLoadMoreError={puzzleLoadMoreError}
             t={t}
           />
         )}
@@ -161,6 +181,8 @@ export default function MainViews({
             users={users}
             puzzles={puzzles}
             completedPuzzles={completedPuzzles}
+            completedPuzzlePageState={completedPuzzlePageState}
+            onLoadMoreCompletedPuzzles={onLoadMoreCompletedPuzzles}
             badgesCatalog={badgesCatalog}
             userBadges={userBadges}
             onAddCompletedPuzzle={onAddCompletedPuzzle}
@@ -186,6 +208,8 @@ export default function MainViews({
             users={users}
             puzzles={puzzles}
             completedPuzzles={completedPuzzles}
+            completedPuzzlePageState={completedPuzzlePageState}
+            onLoadMoreCompletedPuzzles={onLoadMoreCompletedPuzzles}
             badgesCatalog={badgesCatalog}
             userBadges={userBadges}
             currentUser={currentUser}
@@ -215,7 +239,9 @@ export default function MainViews({
             t={t}
           />
         )}
+        {activeTab === 'feedback' && isAdmin && <FeedbackInboxView t={t} />}
       </div>
+      </Suspense>
     </main>
   );
 }
