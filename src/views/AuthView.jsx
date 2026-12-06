@@ -36,7 +36,7 @@ export default function AuthView({
     setRegisterSeed({
       email: email || '',
       password: password || '',
-      step: 3,
+      step: 1,
     });
     setAuthMode('register');
   };

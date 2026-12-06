@@ -46,7 +46,9 @@ function isFirestoreDocId(id) {
 
 export function useModeration({
   currentUser,
+  trades = [],
   setTrades,
+  proposals = [],
   setProposals,
   t,
 }) {
@@ -134,42 +136,42 @@ export function useModeration({
         sentAt: now,
       };
 
+      const affectedTrades = Array.isArray(trades)
+        ? trades.filter((tr) => {
+            const isPending = !tr.status || tr.status === 'pending';
+            return isPending && (
+              tr.senderId === targetUserId ||
+              tr.sender?.id === targetUserId ||
+              tr.receiverId === targetUserId ||
+              tr.targetUserId === targetUserId ||
+              tr.receiver?.id === targetUserId
+            );
+          })
+        : [];
+
+      affectedTrades.forEach((tr) => {
+        if (!isFirestoreDocId(tr.id)) return;
+        updateDoc(doc(db, 'trades', tr.id), {
+          status: 'rejected',
+          blockedByUser: true,
+          rejectedAt: now,
+        }).catch((err) =>
+          console.error('Error rechazando intercambio por bloqueo:', err)
+        );
+      });
+
       if (setTrades) {
-        setTrades((prev) => {
-          prev.forEach((tr) => {
+        setTrades((prev) =>
+          prev.map((tr) => {
             const isPending = !tr.status || tr.status === 'pending';
-            if (!isPending) return;
-
-            const involvedUser =
+            const involvesBlockedUser =
               tr.senderId === targetUserId ||
               tr.sender?.id === targetUserId ||
               tr.receiverId === targetUserId ||
               tr.targetUserId === targetUserId ||
               tr.receiver?.id === targetUserId;
 
-            if (involvedUser && isFirestoreDocId(tr.id)) {
-              updateDoc(doc(db, 'trades', tr.id), {
-                status: 'rejected',
-                blockedByUser: true,
-                rejectedAt: now,
-              }).catch((err) =>
-                console.error('Error rechazando intercambio por bloqueo:', err)
-              );
-            }
-          });
-
-          return prev.map((tr) => {
-            const isPending = !tr.status || tr.status === 'pending';
-            if (!isPending) return tr;
-
-            const involvedUser =
-              tr.senderId === targetUserId ||
-              tr.sender?.id === targetUserId ||
-              tr.receiverId === targetUserId ||
-              tr.targetUserId === targetUserId ||
-              tr.receiver?.id === targetUserId;
-
-            if (!involvedUser) return tr;
+            if (!isPending || !involvesBlockedUser) return tr;
 
             return {
               ...tr,
@@ -177,46 +179,48 @@ export function useModeration({
               blockedByUser: true,
               rejectedAt: now,
             };
-          });
-        });
+          })
+        );
       }
 
-      if (setProposals) {
-        setProposals((prev) => {
-          prev.forEach((prop) => {
-            const involvedUser =
+      const affectedProposals = Array.isArray(proposals)
+        ? proposals.filter(
+            (prop) =>
               prop.senderId === targetUserId ||
               prop.receiverId === targetUserId ||
               prop.recipientId === targetUserId ||
-              prop.targetOwnerId === targetUserId;
+              prop.targetOwnerId === targetUserId
+          )
+        : [];
 
-            if (!involvedUser) return;
+      affectedProposals.forEach((prop) => {
+        const currentMsgs = Array.isArray(prop.messages) ? prop.messages : [];
+        const alreadyHasBlockMsg = currentMsgs.some(
+          (m) =>
+            m.text === sysMsg.text &&
+            (m.isSystem || m.senderId === currentUser.id)
+        );
+        const senderName =
+          prop.senderId === currentUser.id
+            ? prop.senderName
+            : prop.receiverName;
+        const blockMessage = { ...sysMsg, sender: senderName || sysMsg.sender };
+        const alreadyRecorded =
+          alreadyHasBlockMsg || prop.lastMessage?.text === sysMsg.text;
 
-            const currentMsgs = Array.isArray(prop.messages) ? prop.messages : [];
-            const alreadyHasBlockMsg = currentMsgs.some(
-              (m) =>
-                m.text === sysMsg.text &&
-                (m.isSystem || m.senderId === currentUser.id)
-            );
-            const senderName =
-              prop.senderId === currentUser.id
-                ? prop.senderName
-                : prop.receiverName;
-            const blockMessage = { ...sysMsg, sender: senderName || sysMsg.sender };
-            const alreadyRecorded =
-              alreadyHasBlockMsg || prop.lastMessage?.text === sysMsg.text;
+        if (isFirestoreDocId(prop.id) && !alreadyRecorded) {
+          appendProposalMessage(prop.id, blockMessage, {
+            blocked: true,
+            blockedBy: currentUser.id,
+          }).catch((err) =>
+            console.error('Error actualizando chat por bloqueo:', err)
+          );
+        }
+      });
 
-            if (isFirestoreDocId(prop.id) && !alreadyRecorded) {
-              appendProposalMessage(prop.id, blockMessage, {
-                blocked: true,
-                blockedBy: currentUser.id,
-              }).catch((err) =>
-                console.error('Error actualizando chat por bloqueo:', err)
-              );
-            }
-          });
-
-          return prev.map((prop) => {
+      if (setProposals) {
+        setProposals((prev) =>
+          prev.map((prop) => {
             const involvedUser =
               prop.senderId === targetUserId ||
               prop.receiverId === targetUserId ||
@@ -247,8 +251,8 @@ export function useModeration({
               blockedBy: currentUser.id,
               ...(alreadyRecorded ? {} : { lastMessage: blockMessage }),
             };
-          });
-        });
+          })
+        );
       }
 
       if (isFirestoreDocId(currentUser.id)) {
@@ -261,7 +265,7 @@ export function useModeration({
         }
       }
     },
-    [currentUser, setProposals, setTrades, t, userKey]
+    [currentUser, proposals, setProposals, setTrades, t, trades, userKey]
   );
 
   const unblockUser = useCallback(

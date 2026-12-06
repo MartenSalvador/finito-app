@@ -244,7 +244,9 @@ export default function App() {
     reportUser,
   } = useModeration({
     currentUser,
+    trades,
     setTrades,
+    proposals,
     setProposals,
     t,
   });
