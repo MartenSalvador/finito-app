@@ -187,6 +187,67 @@ describe('image storage uploads', () => {
     expect(uploadBytesMock.mock.calls[0][1].size).toBeLessThan(5 * 1024 * 1024);
   });
 
+  it('resizes puzzle photos under the size limit and uploads the smaller JPEG', async () => {
+    const file = new File(['original'], 'puzzle.png', { type: 'image/png' });
+    Object.defineProperty(file, 'size', { value: 2 * 1024 * 1024 });
+    const compressedBlob = new Blob(['compressed'], { type: 'image/jpeg' });
+    const closeBitmap = vi.fn();
+    let canvasSize;
+    vi.stubGlobal(
+      'createImageBitmap',
+      vi.fn().mockResolvedValue({
+        width: 4000,
+        height: 3000,
+        close: closeBitmap,
+      })
+    );
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      drawImage: vi.fn(),
+    });
+    Object.defineProperty(HTMLCanvasElement.prototype, 'toBlob', {
+      configurable: true,
+      value: vi.fn(function (callback) {
+        canvasSize = [this.width, this.height];
+        callback(compressedBlob);
+      }),
+    });
+
+    await uploadImageFile(file, 'puzzles');
+
+    const uploadedFile = uploadBytesMock.mock.calls[0][1];
+    expect(canvasSize).toEqual([2400, 1800]);
+    expect(uploadedFile.type).toBe('image/jpeg');
+    expect(uploadedFile.size).toBeLessThan(file.size);
+    expect(uploadedFile.name).toBe('puzzle.jpg');
+    expect(closeBitmap).toHaveBeenCalledOnce();
+  });
+
+  it('keeps an already smaller puzzle image when recompression would enlarge it', async () => {
+    const file = new File(['small'], 'puzzle.jpg', { type: 'image/jpeg' });
+    const largerBlob = new Blob(['larger recompressed image'], {
+      type: 'image/jpeg',
+    });
+    vi.stubGlobal(
+      'createImageBitmap',
+      vi.fn().mockResolvedValue({
+        width: 800,
+        height: 600,
+        close: vi.fn(),
+      })
+    );
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      drawImage: vi.fn(),
+    });
+    Object.defineProperty(HTMLCanvasElement.prototype, 'toBlob', {
+      configurable: true,
+      value: vi.fn((callback) => callback(largerBlob)),
+    });
+
+    await uploadImageFile(file, 'puzzles');
+
+    expect(uploadBytesMock.mock.calls[0][1]).toBe(file);
+  });
+
   it('keeps an old profile photo referenced by a proposal snapshot', async () => {
     const avatarUrl =
       'https://firebasestorage.googleapis.com/v0/b/test-bucket/o/users%2Fuser-a%2Favatar.jpg?alt=media';

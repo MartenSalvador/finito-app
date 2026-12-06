@@ -65,12 +65,15 @@ async function compressImageFile(file) {
         );
       });
 
-      if (blob.size <= MAX_FILE_SIZE_BYTES) {
+      if (blob.size <= MAX_FILE_SIZE_BYTES && blob.size < file.size) {
         const baseName = (file.name || 'image').replace(/\.[^.]+$/, '');
         return new File([blob], `${baseName}.jpg`, {
           type: 'image/jpeg',
           lastModified: file.lastModified,
         });
+      }
+      if (file.size <= MAX_FILE_SIZE_BYTES && blob.size >= file.size) {
+        return file;
       }
 
       if (quality > 0.5) {
@@ -102,7 +105,13 @@ export async function uploadImageFile(file, folder = 'puzzles') {
     ? folder
     : 'puzzles';
   let uploadFile = file;
-  if (file.size > MAX_FILE_SIZE_BYTES) {
+  const isPuzzlePhoto =
+    ['puzzles', 'completedPuzzles'].includes(safeFolder) &&
+    ['image/jpeg', 'image/png', 'image/webp'].includes(file.type.toLowerCase());
+  if (
+    (isPuzzlePhoto || file.size > MAX_FILE_SIZE_BYTES) &&
+    typeof createImageBitmap === 'function'
+  ) {
     uploadFile = await compressImageFile(file);
   }
   if (uploadFile.size > MAX_FILE_SIZE_BYTES) {

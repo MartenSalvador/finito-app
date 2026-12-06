@@ -54,6 +54,10 @@ incluya la configuracion publica de Firebase. No subas ese archivo al repositori
 ## Firebase
 
 Las reglas de Firestore y Storage estan en `firestore.rules` y `storage.rules`.
+Las fotos JPEG, PNG y WebP de publicaciones y puzzles terminados se optimizan
+en el navegador antes de subirlas: se limitan a 2400 px y se convierten a JPEG
+si el resultado reduce el tamaño. El limite de Storage sigue siendo 5 MB; los
+avatares solo se convierten cuando necesitan superar ese limite.
 La coleccion `users` guarda datos privados; `publicProfiles` solo contiene los
 campos publicos necesarios para mostrar perfiles. La ciudad es publica; los
 rompecabezas usan coordenadas redondeadas a dos decimales y no publican el
