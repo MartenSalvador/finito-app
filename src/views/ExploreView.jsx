@@ -1,10 +1,11 @@
-import { useState, useEffect } from 'react';
+import { lazy, Suspense, useState, useEffect } from 'react';
 import { Search, Filter, Heart, MapPin, CheckCircle, RefreshCw, Map as MapIcon, Navigation } from 'lucide-react';
 import PuzzleDetailModal from '../components/PuzzleDetailModal';
-import MapModal from '../components/MapModal';
 import UserProfileModal from '../components/UserProfileModal';
 import Frase from '../assets/Finito-frase.png';
 import { getTranslatedPuzzleStatus } from '../utils/puzzleStatus';
+
+const MapModal = lazy(() => import('../components/MapModal'));
 
 const FALLBACK_IMG =
   'data:image/svg+xml;utf8,' +
@@ -208,6 +209,7 @@ export default function ExploreView({
           {/* Botón para abrir el Mapa */}
           <button
             type="button"
+            aria-label={t?.map || 'Mapa'}
             onClick={() => {
               setOpenFilter(null);
               setIsMapOpen(true);
@@ -461,13 +463,24 @@ export default function ExploreView({
 
       {/* MODAL DE MAPA INTERACTIVO */}
       {isMapOpen && (
-        <MapModal
-          puzzles={puzzlesWithDistance}
-          onClose={() => setIsMapOpen(false)}
-          onSelectPuzzle={(puzzle) => setSelectedPuzzleDetail(puzzle)}
-          t={t}
-          currentUser={currentUser}
-        />
+        <Suspense
+          fallback={
+            <div
+              className="fixed inset-0 z-50 flex items-center justify-center bg-[#18181B]/45 text-sm font-bold text-white"
+              role="status"
+            >
+              {t?.loading || 'Cargando...'}
+            </div>
+          }
+        >
+          <MapModal
+            puzzles={puzzlesWithDistance}
+            onClose={() => setIsMapOpen(false)}
+            onSelectPuzzle={(puzzle) => setSelectedPuzzleDetail(puzzle)}
+            t={t}
+            currentUser={currentUser}
+          />
+        </Suspense>
       )}
     </div>
   );

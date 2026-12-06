@@ -37,7 +37,7 @@ vi.mock('../firebase/config', () => ({
     },
   },
   db: {},
-  storage: {},
+  getStorageInstance: vi.fn(async () => ({})),
 }));
 
 import { deleteAccountAndData } from './accountHelpers';

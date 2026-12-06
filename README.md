@@ -127,6 +127,17 @@ Para iniciar los emuladores y probar manualmente:
 firebase --config firebase.json emulators:start --only auth,firestore,storage --project demo-finito
 ```
 
+Para que la app local se conecte a esos emuladores, agregá estas variables a
+`.env.local` y ejecutá `npm run dev`:
+
+```env
+VITE_USE_FIREBASE_EMULATORS=true
+VITE_FIREBASE_PROJECT_ID=demo-finito
+```
+
+La opción solo se activa en desarrollo; los builds de producción no se conectan
+a los emuladores.
+
 Para revisarlas y desplegarlas:
 
 ```bash

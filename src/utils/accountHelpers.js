@@ -12,8 +12,7 @@ import {
   EmailAuthProvider,
   reauthenticateWithCredential,
 } from 'firebase/auth';
-import { deleteObject, listAll, ref } from 'firebase/storage';
-import { auth, db, storage } from '../firebase/config';
+import { auth, db, getStorageInstance } from '../firebase/config';
 
 const BLOCKS_STORAGE_KEY = 'finito_blocked_users_v1';
 const REPORTS_STORAGE_KEY = 'finito_user_reports_v1';
@@ -81,12 +80,16 @@ async function deleteProposalMessages(userId) {
 
 async function deleteStorageFolder(folderPath) {
   try {
-    const folderRef = ref(storage, folderPath);
-    const listing = await listAll(folderRef);
+    const [storageSdk, storage] = await Promise.all([
+      import('firebase/storage'),
+      getStorageInstance(),
+    ]);
+    const folderRef = storageSdk.ref(storage, folderPath);
+    const listing = await storageSdk.listAll(folderRef);
 
     await Promise.all([
       ...listing.items.map((itemRef) =>
-        deleteObject(itemRef).catch((err) => {
+        storageSdk.deleteObject(itemRef).catch((err) => {
           if (err?.code !== 'storage/object-not-found') throw err;
         })
       ),

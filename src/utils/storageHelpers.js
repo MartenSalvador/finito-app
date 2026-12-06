@@ -1,10 +1,4 @@
 import {
-  deleteObject,
-  getDownloadURL,
-  ref,
-  uploadBytes,
-} from 'firebase/storage';
-import {
   collection,
   doc,
   getDoc,
@@ -12,7 +6,7 @@ import {
   query,
   where,
 } from 'firebase/firestore';
-import { auth, db, storage } from '../firebase/config';
+import { auth, db, getStorageInstance } from '../firebase/config';
 
 const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024;
 const MAX_IMAGE_DIMENSION = 2400;
@@ -117,15 +111,25 @@ export async function uploadImageFile(file, folder = 'puzzles') {
 
   const cleanName = (uploadFile.name || 'image').replace(/[^a-zA-Z0-9._-]/g, '_');
   const filePath = `${safeFolder}/${user.uid}/${Date.now()}_${cleanName}`;
-  const storageRef = ref(storage, filePath);
+  const [storageSdk, storage] = await Promise.all([
+    import('firebase/storage'),
+    getStorageInstance(),
+  ]);
+  const storageRef = storageSdk.ref(storage, filePath);
 
-  await uploadBytes(storageRef, uploadFile, { contentType: uploadFile.type });
-  return getDownloadURL(storageRef);
+  await storageSdk.uploadBytes(storageRef, uploadFile, {
+    contentType: uploadFile.type,
+  });
+  return storageSdk.getDownloadURL(storageRef);
 }
 
 export async function deleteStorageImagesIfUnreferenced(userId, imageUrls) {
   if (!userId || !Array.isArray(imageUrls) || imageUrls.length === 0) return;
 
+  const [storageSdk, storage] = await Promise.all([
+    import('firebase/storage'),
+    getStorageInstance(),
+  ]);
   const bucket = storage.app.options.storageBucket;
   const storageRefs = new Map();
   for (const imageUrl of imageUrls) {
@@ -144,7 +148,7 @@ export async function deleteStorageImagesIfUnreferenced(userId, imageUrls) {
     ) {
       continue;
     }
-    const storageRef = ref(storage, imageUrl);
+    const storageRef = storageSdk.ref(storage, imageUrl);
     if (
       [
         `puzzles/${userId}/`,
@@ -231,7 +235,7 @@ export async function deleteStorageImagesIfUnreferenced(userId, imageUrls) {
       if (!storageRef) return;
 
       try {
-        await deleteObject(storageRef);
+        await storageSdk.deleteObject(storageRef);
       } catch (error) {
         if (error?.code !== 'storage/object-not-found') throw error;
       }

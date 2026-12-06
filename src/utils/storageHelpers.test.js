@@ -33,7 +33,7 @@ vi.mock('firebase/firestore', () => ({
 vi.mock('../firebase/config', () => ({
   auth: { currentUser: { uid: 'user-a' } },
   db: {},
-  storage: storageMock,
+  getStorageInstance: vi.fn(async () => storageMock),
 }));
 
 import {
