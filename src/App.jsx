@@ -1073,7 +1073,7 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-[#FFFFFF] text-[#18181B] flex flex-col font-sans pb-20 transition-colors duration-300">
+    <div className="min-h-screen bg-[#FFFFFF] text-[#18181B] flex flex-col font-sans pb-[calc(5rem+env(safe-area-inset-bottom))] transition-colors duration-300">
       <Navbar
         currentUser={currentUser}
         isLoggedIn={isLoggedIn}

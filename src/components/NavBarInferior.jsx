@@ -36,7 +36,7 @@ export default function NavbarInferior({
   return (
     <nav
       aria-label={t?.bottomNavLabel || 'Navegación principal'}
-      className="fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-xs border-[#E5E0F5] shadow-lg border-t pt-2 pb-2.5 px-2 sm:px-4 z-40 max-w-lg mx-auto sm:rounded-t-3xl transition-colors duration-200"
+      className="fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-xs border-[#E5E0F5] shadow-lg border-t pt-2 pb-[calc(0.625rem+env(safe-area-inset-bottom))] px-1 sm:px-4 z-40 max-w-lg mx-auto sm:rounded-t-3xl transition-colors duration-200"
     >
       <div className="flex justify-around items-center">
         {navItems.map((item) => {
@@ -69,7 +69,7 @@ export default function NavbarInferior({
               type="button"
               aria-current={isActive ? 'page' : undefined}
               onClick={() => setActiveTab && setActiveTab(item.id)}
-              className={`relative flex flex-col items-center gap-1 py-1 px-2.5 sm:px-3 rounded-2xl transition-all duration-200 active:scale-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#5B3DF5] focus-visible:ring-offset-2 ${
+              className={`relative flex flex-col items-center gap-1 py-1 px-2 sm:px-3 rounded-2xl transition-all duration-200 active:scale-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#5B3DF5] focus-visible:ring-offset-2 ${
                 isActive
                   ? 'text-[#5B3DF5] font-bold'
                   : 'text-[#6B7280] font-medium hover:text-[#18181B]'

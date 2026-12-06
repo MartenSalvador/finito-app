@@ -160,7 +160,7 @@ export default function EditPuzzleModal({ puzzle, onClose, onSave, t }) {
 
   return (
     <div className="fixed inset-0 bg-[#18181B]/45 backdrop-blur-xs z-50 flex items-center justify-center p-4 overflow-y-auto animate-fade-in">
-      <div className="bg-white border border-[#E5E0F5] rounded-3xl max-w-lg w-full p-6 relative shadow-2xl my-8 animate-modal-pop">
+      <div className="bg-white border border-[#E5E0F5] rounded-3xl max-w-lg w-full p-4 sm:p-6 relative shadow-2xl my-8 animate-modal-pop">
         <button
           type="button"
           onClick={onClose}
@@ -191,7 +191,7 @@ export default function EditPuzzleModal({ puzzle, onClose, onSave, t }) {
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs uppercase font-extrabold text-[#6B7280] tracking-wider mb-1.5">
                 {t?.piecesLabel || 'Piezas'}

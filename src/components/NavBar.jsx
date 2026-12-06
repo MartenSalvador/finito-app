@@ -1,4 +1,4 @@
-import { User, Globe, Inbox } from 'lucide-react';
+import { User, Globe, Inbox, RefreshCw } from 'lucide-react';
 import Logo from '../assets/Finito-logo.png';
 
 export default function Navbar({
@@ -55,27 +55,31 @@ export default function Navbar({
               <button
                 type="button"
                 onClick={() => setActiveTab && setActiveTab('feedback')}
+                aria-label={t?.feedbackInbox || 'Sugerencias'}
+                title={t?.feedbackInbox || 'Sugerencias'}
                 className={`px-3 py-2 rounded-full text-xs font-bold transition-all duration-200 active:scale-95 flex items-center gap-1.5 shrink-0 ${
                   activeTab === 'feedback'
                     ? 'bg-[#5B3DF5] text-white shadow-2xs'
                     : 'bg-[#F5F3FF] text-[#18181B] hover:bg-[#EBE7FF] border border-[#E5E0F5]'
                 }`}
               >
-                <Inbox className="w-3.5 h-3.5 shrink-0" />
-                <span>{t?.feedbackInbox || 'Sugerencias'}</span>
+                <Inbox className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span className="hidden min-[430px]:inline">{t?.feedbackInbox || 'Sugerencias'}</span>
               </button>
             )}
             <button
               type="button"
               onClick={() => setActiveTab && setActiveTab('trades')}
+              aria-label={t?.tradesTab || 'Propuestas'}
+              title={t?.tradesTab || 'Propuestas'}
               className={`px-3 py-2 rounded-full text-xs font-bold transition-all duration-200 active:scale-95 flex items-center gap-1.5 shrink-0 ${
                 activeTab === 'trades'
                   ? 'bg-[#5B3DF5] text-white shadow-2xs'
                   : 'bg-[#F5F3FF] text-[#18181B] hover:bg-[#EBE7FF] border border-[#E5E0F5]'
               }`}
             >
-              <Inbox className="w-3.5 h-3.5 shrink-0" />
-              <span>{t?.tradesTab || 'Propuestas'}</span>
+              <RefreshCw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span className="hidden min-[430px]:inline">{t?.tradesTab || 'Propuestas'}</span>
               {tradesCount > 0 && (
                 <span className="bg-[#FFD43B] text-[#18181B] rounded-full px-1.5 py-0.5 text-[10px] font-extrabold leading-none tabular-nums animate-pulse">
                   {tradesCount}

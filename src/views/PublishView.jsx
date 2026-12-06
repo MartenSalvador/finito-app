@@ -153,7 +153,7 @@ export default function PublishView({ currentUser, addPuzzle, t }) {
   };
 
   return (
-    <div className="max-w-lg mx-auto bg-white border border-[#E5E0F5] rounded-3xl p-6 shadow-sm animate-fade-in">
+    <div className="max-w-lg mx-auto bg-white border border-[#E5E0F5] rounded-3xl p-4 sm:p-6 shadow-sm animate-fade-in">
       <h2 className="text-xl font-extrabold mb-1 text-[#18181B]">{t.publishTitle}</h2>
       <p className="text-xs text-[#6B7280] mb-6 leading-relaxed">
         {t.publishSubtitle}
@@ -184,7 +184,7 @@ export default function PublishView({ currentUser, addPuzzle, t }) {
           />
         </div>
 
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <label className="block text-xs uppercase font-extrabold text-[#6B7280] tracking-wider mb-1.5">
               {t.piecesLabel}
