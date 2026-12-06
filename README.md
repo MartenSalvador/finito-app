@@ -80,11 +80,13 @@ la version de terminos; la fecha es una autodeclaracion, no una verificacion de
 identidad. Al cambiar los textos legales, actualizar juntos
 `src/utils/legalVersion.js` y `firestore.rules`.
 
-App Check usa reCAPTCHA v3. Configura la variable
-`VITE_FIREBASE_APPCHECK_SITE_KEY` para el dominio de produccion y registra
-todos los dominios en Firebase Console. Primero revisa el trafico valido en
-las metricas de App Check y luego activa enforcement para Firestore y Storage;
-no lo actives antes de configurar la clave y desplegar el frontend actualizado.
+App Check usa Google Cloud Fraud Defense con una clave web de reCAPTCHA
+Enterprise basada en puntuacion. Crea una clave de tipo Web en el proyecto
+correcto, agrega los dominios de produccion y deja desactivado el desafio de
+casilla. Registra esa clave en Firebase App Check con Fraud Defense y configúrala
+como `VITE_FIREBASE_APPCHECK_SITE_KEY`; es una clave publica. No uses ni publiques
+la clave secreta de reCAPTCHA Classic. Revisa las metricas de trafico despues de
+desplegar y solo entonces activa enforcement para Firestore y Storage.
 
 ### Migrar datos existentes y habilitar administracion
 
