@@ -268,6 +268,39 @@ await expectStatus(
   403,
   'private profile requires the current terms version'
 );
+await seed('users/legacy-user', {
+  name: 'Legacy User',
+  birthDate: '1990-01-01',
+  email: 'legacy-user@example.com',
+  city: 'Test city',
+  acceptedTermsAt: new Date().toISOString(),
+  createdAt: { timestampValue: new Date().toISOString() },
+});
+await expectStatus(
+  await write(
+    'users/legacy-user',
+    {
+      birthDate: adultBirthDate,
+      acceptedTermsAt: SERVER_TIMESTAMP,
+      acceptedTermsVersion: '2026-12-06',
+    },
+    {
+      uid: 'legacy-user',
+      updateMask: ['birthDate', 'acceptedTermsAt', 'acceptedTermsVersion'],
+    }
+  ),
+  200,
+  'legacy user can convert birth date and accept current terms'
+);
+await expectStatus(
+  await create(
+    'publicProfiles/legacy-user',
+    { name: 'Legacy User', city: 'Test city' },
+    { uid: 'legacy-user' }
+  ),
+  200,
+  'legacy user can access protected features after reaccepting'
+);
 await expectStatus(
   await create(
     'users/invalid-user',
