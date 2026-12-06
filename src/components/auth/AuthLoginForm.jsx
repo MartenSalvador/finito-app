@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { signInWithEmailAndPassword } from 'firebase/auth';
+import {
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
+} from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
 import { AlertCircle, Eye, EyeOff, Loader2, UserPlus } from 'lucide-react';
 import { auth, db } from '../../firebase/config';
@@ -16,6 +19,9 @@ export default function AuthLoginForm({
   const [canCreateAccount, setCanCreateAccount] = useState(false);
   const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isSendingReset, setIsSendingReset] = useState(false);
+  const [resetMessage, setResetMessage] = useState('');
+  const [resetError, setResetError] = useState('');
   const emailInputRef = useRef(null);
 
   useEffect(() => {
@@ -47,11 +53,18 @@ export default function AuthLoginForm({
       );
 
       const userProfile = userSnap.exists()
-        ? { id: firebaseUser.uid, ...userSnap.data() }
-        : existingLocalUser || {
+        ? {
             id: firebaseUser.uid,
-            email: firebaseUser.email || normalizedEmail,
-            name: firebaseUser.displayName || normalizedEmail.split('@')[0],
+            ...userSnap.data(),
+            emailVerified: firebaseUser.emailVerified,
+          }
+        : {
+            ...(existingLocalUser || {
+              id: firebaseUser.uid,
+              email: firebaseUser.email || normalizedEmail,
+              name: firebaseUser.displayName || normalizedEmail.split('@')[0],
+            }),
+            emailVerified: firebaseUser.emailVerified,
           };
 
       onCompleteAuth?.(userProfile);
@@ -87,6 +100,44 @@ export default function AuthLoginForm({
       }
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  const handlePasswordReset = async () => {
+    if (isSendingReset) return;
+    const normalizedEmail = emailInput.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+      setResetMessage('');
+      setResetError(t?.invalidEmailError || 'Ingresá un correo electrónico válido.');
+      return;
+    }
+
+    setIsSendingReset(true);
+    setResetError('');
+    setResetMessage('');
+    try {
+      await sendPasswordResetEmail(auth, normalizedEmail);
+      setResetMessage(
+        t?.passwordResetSent ||
+          'Si existe una cuenta con ese correo, recibirás instrucciones para restablecer la contraseña.'
+      );
+    } catch (error) {
+      const code = error?.code || '';
+      if (code === 'auth/user-not-found') {
+        setResetMessage(
+          t?.passwordResetSent ||
+            'Si existe una cuenta con ese correo, recibirás instrucciones para restablecer la contraseña.'
+        );
+      } else {
+        console.error('Error solicitando recuperación de contraseña:', error);
+        setResetError(
+          code === 'auth/too-many-requests'
+            ? t?.tooManyRequestsError || 'Demasiados intentos. Esperá unos minutos.'
+            : t?.passwordResetError || 'No se pudo solicitar el restablecimiento. Intentá nuevamente.'
+        );
+      }
+    } finally {
+      setIsSendingReset(false);
     }
   };
 
@@ -180,6 +231,29 @@ export default function AuthLoginForm({
             )}
           </button>
         </div>
+      </div>
+
+      {resetMessage && (
+        <p role="status" className="rounded-xl bg-[#F5F3FF] p-3 text-xs text-[#18181B]">
+          {resetMessage}
+        </p>
+      )}
+      {resetError && (
+        <p role="alert" className="rounded-xl bg-red-50 p-3 text-xs text-red-800">
+          {resetError}
+        </p>
+      )}
+      <div className="text-right">
+        <button
+          type="button"
+          onClick={handlePasswordReset}
+          disabled={isSubmitting || isSendingReset}
+          className="text-xs font-bold text-[#5B3DF5] underline underline-offset-2 disabled:opacity-60"
+        >
+          {isSendingReset
+            ? t?.sendingBtn || 'Enviando...'
+            : t?.forgotPassword || '¿Olvidaste tu contraseña?'}
+        </button>
       </div>
 
       <button

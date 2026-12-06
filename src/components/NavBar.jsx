@@ -1,4 +1,4 @@
-import { User, Globe, Inbox, RefreshCw } from 'lucide-react';
+import { User, Globe, Inbox, RefreshCw, ShieldAlert } from 'lucide-react';
 import Logo from '../assets/Finito-logo.png';
 
 export default function Navbar({
@@ -52,20 +52,35 @@ export default function Navbar({
         {isLoggedIn ? (
           <>
             {isAdmin && (
-              <button
-                type="button"
-                onClick={() => setActiveTab && setActiveTab('feedback')}
-                aria-label={t?.feedbackInbox || 'Sugerencias'}
-                title={t?.feedbackInbox || 'Sugerencias'}
-                className={`px-3 py-2 rounded-full text-xs font-bold transition-all duration-200 active:scale-95 flex items-center gap-1.5 shrink-0 ${
-                  activeTab === 'feedback'
-                    ? 'bg-[#5B3DF5] text-white shadow-2xs'
-                    : 'bg-[#F5F3FF] text-[#18181B] hover:bg-[#EBE7FF] border border-[#E5E0F5]'
-                }`}
-              >
-                <Inbox className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                <span className="hidden min-[430px]:inline">{t?.feedbackInbox || 'Sugerencias'}</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab && setActiveTab('feedback')}
+                  aria-label={t?.feedbackInbox || 'Sugerencias'}
+                  title={t?.feedbackInbox || 'Sugerencias'}
+                  className={`px-3 py-2 rounded-full text-xs font-bold transition-all duration-200 active:scale-95 flex items-center gap-1.5 shrink-0 ${
+                    activeTab === 'feedback'
+                      ? 'bg-[#5B3DF5] text-white shadow-2xs'
+                      : 'bg-[#F5F3FF] text-[#18181B] hover:bg-[#EBE7FF] border border-[#E5E0F5]'
+                  }`}
+                >
+                  <Inbox className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span className="hidden min-[430px]:inline">{t?.feedbackInbox || 'Sugerencias'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab && setActiveTab('reports')}
+                  aria-label={t?.reportsInbox || 'Denuncias'}
+                  title={t?.reportsInbox || 'Denuncias'}
+                  className={`rounded-full border p-2.5 transition-all duration-200 active:scale-95 shrink-0 ${
+                    activeTab === 'reports'
+                      ? 'border-[#5B3DF5] bg-[#5B3DF5] text-white'
+                      : 'border-[#E5E0F5] bg-[#F5F3FF] text-[#18181B] hover:bg-[#EBE7FF]'
+                  }`}
+                >
+                  <ShieldAlert className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </>
             )}
             <button
               type="button"

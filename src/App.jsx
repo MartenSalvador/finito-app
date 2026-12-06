@@ -38,13 +38,20 @@ import { evaluateUserBadges } from './utils/badgeHelpers';
 import { deleteAccountAndData } from './utils/accountHelpers';
 import { isFirestoreDocId, mapFirestoreDocument } from './utils/firestoreIdHelpers';
 import {
-  roundPublicCoordinate,
+  fromPublicLocationBuckets,
+  toPublicLocationBuckets,
   toPublicProfile,
 } from './utils/profileHelpers';
+import { CURRENT_TERMS_VERSION } from './utils/legalVersion';
 
 import Navbar from './components/Navbar';
 import NavbarInferior from './components/NavbarInferior';
 import WelcomeBanner from './components/WelcomeBanner';
+import AnalyticsConsentBanner from './components/AnalyticsConsentBanner';
+import {
+  EmailVerificationGate,
+  TermsAcceptanceGate,
+} from './components/auth/AccountAccessGates';
 
 const AuthView = lazy(() => import('./views/AuthView'));
 const MainViews = lazy(() => import('./components/MainViews'));
@@ -62,6 +69,15 @@ function getPuzzleImageUrls(puzzle) {
         .filter((image) => typeof image === 'string' && image.trim())
     )
   );
+}
+
+function mapPuzzleDocument(docSnap) {
+  const data = docSnap.data();
+  return {
+    id: docSnap.id,
+    ...data,
+    ...fromPublicLocationBuckets(data),
+  };
 }
 
 function hasTradeHistoryForPuzzle(puzzleId, trades, proposals) {
@@ -150,10 +166,7 @@ export default function App() {
       puzzlesQuery,
       (snapshot) => {
         const pageDocs = snapshot.docs;
-        const firestorePuzzles = snapshot.docs.map((docSnap) => ({
-          id: docSnap.id,
-          ...docSnap.data(),
-        }));
+        const firestorePuzzles = snapshot.docs.map(mapPuzzleDocument);
 
         if (!hasLoadedOlderPuzzlesRef.current) {
           puzzleCursorRef.current = pageDocs[pageDocs.length - 1] || null;
@@ -199,10 +212,7 @@ export default function App() {
       if (nextPage.docs.length > 0) {
         hasLoadedOlderPuzzlesRef.current = true;
         puzzleCursorRef.current = nextPage.docs[nextPage.docs.length - 1];
-        const nextPuzzles = nextPage.docs.map((docSnap) => ({
-          id: docSnap.id,
-          ...docSnap.data(),
-        }));
+        const nextPuzzles = nextPage.docs.map(mapPuzzleDocument);
         setPuzzles((previous) => {
           const existingIds = new Set(previous.map((puzzle) => puzzle.id));
           return [
@@ -332,7 +342,10 @@ export default function App() {
   };
 
   const canListenPrivateCollections =
-    authReady && Boolean(auth.currentUser) && (isLoggedIn || Boolean(currentUser?.id));
+    authReady &&
+    Boolean(auth.currentUser?.emailVerified) &&
+    currentUser?.acceptedTermsVersion === CURRENT_TERMS_VERSION &&
+    (isLoggedIn || Boolean(currentUser?.id));
 
   const puzzleOwnerIdsKey = Array.from(
     new Set(puzzles.map((puzzle) => puzzle.userId).filter(Boolean))
@@ -759,10 +772,16 @@ export default function App() {
 
     if (!locationChanged) return;
 
-    const publicLat = roundPublicCoordinate(nextUser.lat);
-    const publicLon = roundPublicCoordinate(nextUser.lon);
-    const hasValidLat = publicLat !== null;
-    const hasValidLon = publicLon !== null;
+    const publicLocation = toPublicLocationBuckets(nextUser.lat, nextUser.lon);
+    const hasValidLocation =
+      Number.isInteger(publicLocation.latBucket) &&
+      Number.isInteger(publicLocation.lonBucket);
+    const publicLat = hasValidLocation
+      ? publicLocation.latBucket / 100
+      : null;
+    const publicLon = hasValidLocation
+      ? publicLocation.lonBucket / 100
+      : null;
 
     const ownedPuzzles = puzzles.filter((p) => p.userId === nextUser.id);
 
@@ -771,13 +790,19 @@ export default function App() {
         if (puzzle.userId !== nextUser.id) return puzzle;
         const publicPuzzle = { ...puzzle };
         delete publicPuzzle.cp;
-        return {
+        const updatedPuzzle = {
           ...publicPuzzle,
           city: nextUser.city,
-          lat: hasValidLat ? publicLat : puzzle.lat,
-          lon: hasValidLon ? publicLon : puzzle.lon,
           distanceKm: 0,
         };
+        if (hasValidLocation) {
+          updatedPuzzle.lat = publicLat;
+          updatedPuzzle.lon = publicLon;
+        } else {
+          delete updatedPuzzle.lat;
+          delete updatedPuzzle.lon;
+        }
+        return updatedPuzzle;
       })
     );
 
@@ -789,8 +814,14 @@ export default function App() {
           await updateDoc(doc(db, 'puzzles', puzzle.id), {
             city: nextUser.city,
             cp: deleteField(),
-            ...(hasValidLat ? { lat: publicLat } : {}),
-            ...(hasValidLon ? { lon: publicLon } : {}),
+            latBucket: hasValidLocation
+              ? publicLocation.latBucket
+              : deleteField(),
+            lonBucket: hasValidLocation
+              ? publicLocation.lonBucket
+              : deleteField(),
+            lat: deleteField(),
+            lon: deleteField(),
             distanceKm: 0,
           });
         } catch (error) {
@@ -885,11 +916,21 @@ export default function App() {
     );
     const publicPuzzle = { ...updatedPuzzle };
     delete publicPuzzle.cp;
-    const cleanedPuzzle = {
-      ...publicPuzzle,
-      lat: roundPublicCoordinate(publicPuzzle.lat),
-      lon: roundPublicCoordinate(publicPuzzle.lon),
-    };
+    const locationBuckets = toPublicLocationBuckets(
+      publicPuzzle.lat,
+      publicPuzzle.lon
+    );
+    const hasPublicLocation =
+      Number.isInteger(locationBuckets.latBucket) &&
+      Number.isInteger(locationBuckets.lonBucket);
+    const cleanedPuzzle = { ...publicPuzzle };
+    if (hasPublicLocation) {
+      cleanedPuzzle.lat = locationBuckets.latBucket / 100;
+      cleanedPuzzle.lon = locationBuckets.lonBucket / 100;
+    } else {
+      delete cleanedPuzzle.lat;
+      delete cleanedPuzzle.lon;
+    }
     setPuzzles((prev) =>
       prev.map((p) => (p.id === cleanedPuzzle.id ? cleanedPuzzle : p))
     );
@@ -897,8 +938,16 @@ export default function App() {
     try {
       const { id, ...fieldsToUpdate } = cleanedPuzzle;
       delete fieldsToUpdate.createdAt;
+      delete fieldsToUpdate.lat;
+      delete fieldsToUpdate.lon;
+      delete fieldsToUpdate.latBucket;
+      delete fieldsToUpdate.lonBucket;
       await updateDoc(doc(db, 'puzzles', id), {
         ...fieldsToUpdate,
+        latBucket: locationBuckets.latBucket ?? deleteField(),
+        lonBucket: locationBuckets.lonBucket ?? deleteField(),
+        lat: deleteField(),
+        lon: deleteField(),
         cp: deleteField(),
       });
       const previousImages = getPuzzleImageUrls(previousPuzzle);
@@ -1074,6 +1123,41 @@ export default function App() {
     }
   };
 
+  const handleEmailVerified = async (firebaseUser) => {
+    const userSnapshot = await getDoc(doc(db, 'users', firebaseUser.uid));
+    if (!userSnapshot.exists()) {
+      throw new Error(
+        t?.verificationProfileMissing ||
+          'El perfil no está completo. Cerrá sesión y volvé a intentar el registro.'
+      );
+    }
+
+    const profileData = {
+      id: firebaseUser.uid,
+      ...userSnapshot.data(),
+      emailVerified: true,
+    };
+    if (profileData.acceptedTermsVersion === CURRENT_TERMS_VERSION) {
+      await setDoc(
+        doc(db, 'publicProfiles', firebaseUser.uid),
+        {
+          ...toPublicProfile(profileData),
+          cp: deleteField(),
+          lat: deleteField(),
+          lon: deleteField(),
+        },
+        { merge: true }
+      );
+    }
+    setCurrentUser(profileData);
+    handleRegisterUser(profileData);
+  };
+
+  const handleTermsAccepted = (updatedUser) => {
+    setCurrentUser({ ...updatedUser, emailVerified: true });
+    handleRegisterUser(updatedUser);
+  };
+
   return (
     <div className="min-h-screen bg-[#FFFFFF] text-[#18181B] flex flex-col font-sans pb-[calc(5rem+env(safe-area-inset-bottom))] transition-colors duration-300">
       <Navbar
@@ -1229,6 +1313,28 @@ export default function App() {
           />
         </Suspense>
       )}
+
+      <AnalyticsConsentBanner t={t} />
+
+      {isLoggedIn && currentUser?.emailVerified !== true && (
+        <EmailVerificationGate
+          email={currentUser?.email || auth.currentUser?.email || ''}
+          onVerified={handleEmailVerified}
+          onLogout={handleLogout}
+          t={t}
+        />
+      )}
+
+      {isLoggedIn &&
+        currentUser?.emailVerified === true &&
+        currentUser?.acceptedTermsVersion !== CURRENT_TERMS_VERSION && (
+          <TermsAcceptanceGate
+            currentUser={currentUser}
+            onAccepted={handleTermsAccepted}
+            onLogout={handleLogout}
+            t={t}
+          />
+        )}
     </div>
   );
 }

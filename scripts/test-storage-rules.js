@@ -3,8 +3,12 @@ import { Buffer } from 'node:buffer';
 import { deleteApp, initializeApp } from 'firebase/app';
 import {
   connectAuthEmulator,
+  createUserWithEmailAndPassword,
+  getIdTokenResult,
   initializeAuth,
   inMemoryPersistence,
+  reload,
+  sendEmailVerification,
   signInAnonymously,
   signOut,
 } from 'firebase/auth';
@@ -38,7 +42,47 @@ async function expectDenied(operation, description) {
   });
 }
 
-const firstUser = (await signInAnonymously(auth)).user;
+const firstUser = (
+  await createUserWithEmailAndPassword(
+    auth,
+    'verified-user@example.test',
+    'TestPassword123!'
+  )
+).user;
+await sendEmailVerification(firstUser);
+const oobResponse = await fetch(
+  'http://127.0.0.1:9099/emulator/v1/projects/demo-finito/oobCodes'
+);
+assert.equal(oobResponse.ok, true, 'could not read Auth emulator verification code');
+const { oobCodes = [] } = await oobResponse.json();
+const verificationCode = oobCodes.find(
+  (item) => item.email === firstUser.email && item.requestType === 'VERIFY_EMAIL'
+);
+assert.ok(verificationCode?.oobCode, 'Auth emulator did not issue a verification code');
+const updateVerification = await fetch(
+  'http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:update?key=demo-api-key',
+  {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      oobCode: verificationCode.oobCode,
+      returnSecureToken: true,
+    }),
+  }
+);
+assert.equal(
+  updateVerification.ok,
+  true,
+  `could not verify Storage test user: ${await updateVerification.text()}`
+);
+await reload(firstUser);
+await firstUser.getIdToken(true);
+assert.equal(firstUser.emailVerified, true, 'test account email verification');
+assert.equal(
+  (await getIdTokenResult(firstUser)).claims.email_verified,
+  true,
+  'test token email_verified claim'
+);
 const ownPath = `puzzles/${firstUser.uid}/owned.png`;
 await uploadBytes(ref(storage, ownPath), Buffer.from('image'), {
   contentType: 'image/png',
@@ -70,6 +114,17 @@ await expectDenied(
 );
 console.log('PASS upload type and size checks');
 
+await signOut(auth);
+await signInAnonymously(auth);
+await expectDenied(
+  () =>
+    uploadBytes(
+      ref(storage, `puzzles/${auth.currentUser.uid}/unverified.png`),
+      Buffer.from('image'),
+      { contentType: 'image/png' }
+    ),
+  'unverified user cannot upload'
+);
 await signOut(auth);
 await expectDenied(
   () =>

@@ -3,7 +3,10 @@ import { addDoc, collection, serverTimestamp } from 'firebase/firestore';
 import { ImagePlus, Loader2, Trash2, Upload } from 'lucide-react';
 import { db } from '../firebase/config';
 import { uploadImageFile } from '../utils/storageHelpers';
-import { roundPublicCoordinate } from '../utils/profileHelpers';
+import {
+  roundPublicCoordinate,
+  toPublicLocationBuckets,
+} from '../utils/profileHelpers';
 
 const MAX_PHOTOS = 3;
 
@@ -114,12 +117,15 @@ export default function PublishView({ currentUser, addPuzzle, t }) {
         return;
       }
 
+      const locationBuckets = toPublicLocationBuckets(
+        currentUser.lat ?? 53.0526,
+        currentUser.lon ?? 8.6293
+      );
       const puzzlePayload = {
         userId: currentUser.id,
         userName: currentUser.name,
         city: currentUser.city,
-        lat: roundPublicCoordinate(currentUser.lat ?? 53.0526),
-        lon: roundPublicCoordinate(currentUser.lon ?? 8.6293),
+        ...locationBuckets,
         distanceKm: 0,
         title: trimmedTitle,
         pieces: Number(newPieces),
@@ -135,6 +141,8 @@ export default function PublishView({ currentUser, addPuzzle, t }) {
       addPuzzle?.({
         id: docRef.id,
         ...puzzlePayload,
+        lat: roundPublicCoordinate(currentUser.lat ?? 53.0526),
+        lon: roundPublicCoordinate(currentUser.lon ?? 8.6293),
         createdAt: new Date().toISOString(),
       });
     } catch (error) {

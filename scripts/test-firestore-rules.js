@@ -3,6 +3,7 @@ import { Buffer } from 'node:buffer';
 
 const projectId = 'demo-finito';
 const documentsUrl = `http://127.0.0.1:8080/v1/projects/${projectId}/databases/(default)/documents`;
+const SERVER_TIMESTAMP = Symbol('serverTimestamp');
 const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
 
 function authToken(uid, customClaims = {}) {
@@ -15,6 +16,8 @@ function authToken(uid, customClaims = {}) {
     sub: uid,
     iat: now,
     exp: now + 3600,
+    email: `${uid}@example.com`,
+    email_verified: true,
     firebase: { sign_in_provider: 'password' },
     ...customClaims,
   })}.`;
@@ -67,14 +70,26 @@ async function write(
   data,
   { uid, claims, token = 'owner', updateMask } = {}
 ) {
+  const entries = Object.entries(data).filter(
+    ([, value]) => value !== SERVER_TIMESTAMP
+  );
   const update = {
     name: `projects/${projectId}/databases/(default)/documents/${path}`,
     fields: Object.fromEntries(
-      Object.entries(data).map(([key, value]) => [key, firestoreValue(value)])
+      entries.map(([key, value]) => [key, firestoreValue(value)])
     ),
   };
   const writeOperation = { update };
   if (updateMask) writeOperation.updateMask = { fieldPaths: updateMask };
+  const timestampFields = Object.keys(data).filter(
+    (key) => data[key] === SERVER_TIMESTAMP
+  );
+  if (timestampFields.length > 0) {
+    writeOperation.updateTransforms = timestampFields.map((fieldPath) => ({
+      fieldPath,
+      setToServerValue: 'REQUEST_TIME',
+    }));
+  }
 
   return request(':commit', {
     method: 'POST',
@@ -86,18 +101,34 @@ async function write(
 }
 
 async function create(path, data, { uid, claims } = {}) {
+  const entries = Object.entries(data).filter(
+    ([, value]) => value !== SERVER_TIMESTAMP
+  );
   const update = {
     name: `projects/${projectId}/databases/(default)/documents/${path}`,
     fields: Object.fromEntries(
-      Object.entries(data).map(([key, value]) => [key, firestoreValue(value)])
+      entries.map(([key, value]) => [key, firestoreValue(value)])
     ),
   };
+  const timestampFields = Object.keys(data).filter(
+    (key) => data[key] === SERVER_TIMESTAMP
+  );
+  const writeOperation = {
+    update,
+    currentDocument: { exists: false },
+  };
+  if (timestampFields.length > 0) {
+    writeOperation.updateTransforms = timestampFields.map((fieldPath) => ({
+      fieldPath,
+      setToServerValue: 'REQUEST_TIME',
+    }));
+  }
   return request(':commit', {
     method: 'POST',
     uid,
     claims,
     body: {
-      writes: [{ update, currentDocument: { exists: false } }],
+      writes: [writeOperation],
     },
   });
 }
@@ -118,6 +149,19 @@ await seed('publicProfiles/alice', { name: 'Alice', city: 'Test city' });
 await seed('publicProfiles/bob', { name: 'Bob', city: 'Test city' });
 await seed('puzzles/puzzle-alice', { userId: 'alice', title: 'Puzzle A' });
 await seed('puzzles/puzzle-bob', { userId: 'bob', title: 'Puzzle B' });
+const adultBirthDate = {
+  timestampValue: `${new Date().getUTCFullYear() - 30}-01-01T00:00:00.000Z`,
+};
+const currentDate = new Date();
+const cutoffYear = currentDate.getUTCFullYear() - 18;
+const cutoffMonth = currentDate.getUTCMonth() + 1;
+const cutoffDay =
+  cutoffMonth === 2 && currentDate.getUTCDate() === 29
+    ? 28
+    : currentDate.getUTCDate();
+const exactAgeCutoff = {
+  timestampValue: `${cutoffYear}-${String(cutoffMonth).padStart(2, '0')}-${String(cutoffDay).padStart(2, '0')}T00:00:00.000Z`,
+};
 
 await expectStatus(
   await create(
@@ -126,6 +170,9 @@ await expectStatus(
       name: 'Alice',
       email: 'alice@example.com',
       city: 'Test city',
+      birthDate: adultBirthDate,
+      acceptedTermsAt: SERVER_TIMESTAMP,
+      acceptedTermsVersion: '2026-12-06',
       createdAt: { timestampValue: new Date().toISOString() },
     },
     { uid: 'alice' }
@@ -138,8 +185,11 @@ await expectStatus(
     'users/new-user',
     {
       name: 'New User',
-      email: 'new@example.com',
+      email: 'new-user@example.com',
       city: 'Test city',
+      birthDate: adultBirthDate,
+      acceptedTermsAt: SERVER_TIMESTAMP,
+      acceptedTermsVersion: '2026-12-06',
       createdAt: { timestampValue: new Date().toISOString() },
       favorites: [],
     },
@@ -147,6 +197,76 @@ await expectStatus(
   ),
   200,
   'user creates a valid private profile'
+);
+await expectStatus(
+  await create(
+    'users/exactly-18',
+    {
+      name: 'Exactly 18',
+      email: 'exactly-18@example.com',
+      city: 'Test city',
+      birthDate: exactAgeCutoff,
+      acceptedTermsAt: SERVER_TIMESTAMP,
+      acceptedTermsVersion: '2026-12-06',
+      createdAt: { timestampValue: new Date().toISOString() },
+    },
+    { uid: 'exactly-18' }
+  ),
+  200,
+  'private profile accepts the exact 18-year age cutoff'
+);
+await expectStatus(
+  await create(
+    'users/bob',
+    {
+      name: 'Bob',
+      email: 'bob@example.com',
+      city: 'Test city',
+      birthDate: adultBirthDate,
+      acceptedTermsAt: SERVER_TIMESTAMP,
+      acceptedTermsVersion: '2026-12-06',
+      createdAt: { timestampValue: new Date().toISOString() },
+    },
+    { uid: 'bob' }
+  ),
+  200,
+  'second user creates a valid private profile'
+);
+await expectStatus(
+  await create(
+    'users/underage-user',
+    {
+      name: 'Underage User',
+      email: 'underage-user@example.com',
+      city: 'Test city',
+      birthDate: {
+        timestampValue: `${new Date().getUTCFullYear() - 17}-01-01T00:00:00.000Z`,
+      },
+      acceptedTermsAt: SERVER_TIMESTAMP,
+      acceptedTermsVersion: '2026-12-06',
+      createdAt: { timestampValue: new Date().toISOString() },
+    },
+    { uid: 'underage-user' }
+  ),
+  403,
+  'private profile rejects an underage birth date'
+);
+await expectStatus(
+  await create(
+    'users/stale-terms-user',
+    {
+      name: 'Stale Terms',
+      email: 'stale-terms-user@example.com',
+      city: 'Test city',
+      birthDate: adultBirthDate,
+      acceptedTermsAt: SERVER_TIMESTAMP,
+      acceptedTermsVersion: 'old-version',
+      createdAt: { timestampValue: new Date().toISOString() },
+    },
+    { uid: 'stale-terms-user' }
+  ),
+  403,
+  'private profile requires the current terms version'
 );
 await expectStatus(
   await create(
@@ -229,8 +349,8 @@ const validPuzzle = {
   userId: 'alice',
   userName: 'Alice',
   city: 'Test city',
-  lat: 53.05,
-  lon: 8.63,
+  latBucket: 5305,
+  lonBucket: 863,
   distanceKm: 0,
   title: 'Puzzle A',
   pieces: 500,
@@ -244,6 +364,24 @@ await expectStatus(
   await create('puzzles/puzzle-valid-alice', validPuzzle, { uid: 'alice' }),
   200,
   'user creates a valid puzzle'
+);
+await expectStatus(
+  await create(
+    'puzzles/puzzle-unverified-alice',
+    validPuzzle,
+    { uid: 'alice', claims: { email_verified: false } }
+  ),
+  403,
+  'unverified user cannot publish a puzzle'
+);
+await expectStatus(
+  await create(
+    'puzzles/puzzle-precise-location',
+    { ...validPuzzle, lat: 53.0526 },
+    { uid: 'alice' }
+  ),
+  403,
+  'puzzle rejects raw precise coordinate fields'
 );
 await expectStatus(
   await create(
@@ -880,7 +1018,20 @@ console.log('PASS participant-scoped proposals and chat writes');
 await expectStatus(
   await write(
     'reports/report-alice',
-    { reporterId: 'alice', targetUserId: 'bob', status: 'submitted' },
+    {
+      reporterId: 'alice',
+      reporterName: 'Alice',
+      targetUserId: 'bob',
+      targetUserName: 'Bob',
+      proposalId: null,
+      tradeId: null,
+      reason: 'other',
+      reasonLabel: 'Other',
+      note: '',
+      createdAt: Date.now(),
+      serverCreatedAt: SERVER_TIMESTAMP,
+      status: 'new',
+    },
     { uid: 'alice' }
   ),
   200,
@@ -891,6 +1042,47 @@ await expectStatus(
   403,
   'other user cannot read report'
 );
+await expectStatus(
+  await request('/reports/report-alice', {
+    uid: 'admin-user',
+    claims: { admin: true },
+  }),
+  200,
+  'admin claim grants access to reports'
+);
+await expectStatus(
+  await write(
+    'reports/report-alice',
+    { status: 'in_progress' },
+    {
+      uid: 'admin-user',
+      claims: { admin: true },
+      updateMask: ['status'],
+    }
+  ),
+  200,
+  'admin can update report status'
+);
+await expectStatus(
+  await write(
+    'reports/report-alice',
+    { note: 'tampered' },
+    {
+      uid: 'admin-user',
+      claims: { admin: true },
+      updateMask: ['note'],
+    }
+  ),
+  403,
+  'admin cannot alter report content'
+);
+const adminReportsQuery = await request(':runQuery', {
+  method: 'POST',
+  uid: 'admin-user',
+  claims: { admin: true },
+  body: { structuredQuery: { from: [{ collectionId: 'reports' }] } },
+});
+await expectStatus(adminReportsQuery, 200, 'admin can query the report inbox');
 console.log('PASS report privacy');
 
 const feedback = {

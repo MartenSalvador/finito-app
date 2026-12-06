@@ -21,6 +21,7 @@ VITE_FIREBASE_STORAGE_BUCKET=
 VITE_FIREBASE_MESSAGING_SENDER_ID=
 VITE_FIREBASE_APP_ID=
 VITE_FIREBASE_MEASUREMENT_ID=
+VITE_FIREBASE_APPCHECK_SITE_KEY=
 ```
 
 ## Scripts
@@ -67,6 +68,23 @@ Los mensajes del formulario de sugerencias se guardan en la coleccion privada
 `feedback`. La bandeja de administracion dentro de la app requiere el custom
 claim `admin`; los mensajes no se envian por correo. Cada mensaje queda
 vinculado a su cuenta y se borra al eliminarla.
+Las publicaciones almacenan la ubicacion como enteros `latBucket`/`lonBucket`
+en centesimas de grado; las reglas limitan sus rangos y rechazan coordenadas
+crudas. La app solo inicia Firebase Analytics si la persona acepta en
+Preferencias de privacidad.
+
+Las cuentas nuevas deben verificar el correo para usar funciones protegidas.
+Las cuentas existentes tendran que verificarlo y aceptar los terminos vigentes
+al volver a ingresar. Las reglas verifican la fecha de nacimiento declarada y
+la version de terminos; la fecha es una autodeclaracion, no una verificacion de
+identidad. Al cambiar los textos legales, actualizar juntos
+`src/utils/legalVersion.js` y `firestore.rules`.
+
+App Check usa reCAPTCHA v3. Configura la variable
+`VITE_FIREBASE_APPCHECK_SITE_KEY` para el dominio de produccion y registra
+todos los dominios en Firebase Console. Primero revisa el trafico valido en
+las metricas de App Check y luego activa enforcement para Firestore y Storage;
+no lo actives antes de configurar la clave y desplegar el frontend actualizado.
 
 ### Migrar datos existentes y habilitar administracion
 
@@ -80,17 +98,19 @@ $env:FIREBASE_PROJECT_ID="finito-app-f3a4c"
 npm run admin:migrate-public-location
 ```
 
-El primer comando solo informa cuántos documentos cambiaria. Luego de revisar
-el resultado, ejecutalo con `--apply` para quitar `cp`, `lat` y `lon` de los
-perfiles publicos y redondear las coordenadas de las publicaciones:
+El primer comando solo informa cuantos documentos cambiaria. Haz un backup y
+revisa el resultado; luego ejecutalo con `--apply` para quitar `cp`, `lat` y
+`lon` de los perfiles publicos y convertir coordenadas de publicaciones a
+centesimas de grado:
 
 ```powershell
 npm run admin:migrate-public-location -- --apply
 ```
 
-Antes de desplegar las reglas nuevas, completa esa migracion. Luego publica
-primero las reglas y despues el frontend para que los mensajes nuevos del chat
-puedan escribirse en la subcoleccion:
+Antes de desplegar las reglas nuevas, completa esa migracion. Coordina reglas y
+Hosting en una ventana breve de mantenimiento: los clientes antiguos escriben
+coordenadas crudas, que las reglas nuevas rechazan, y el cliente nuevo necesita
+las reglas nuevas para publicar:
 
 ```powershell
 firebase deploy --only firestore:rules --project finito-app-f3a4c
@@ -112,6 +132,12 @@ npm run admin:set-claim -- <firebase-auth-uid> grant
 El usuario debe cerrar y volver a iniciar sesion para recibir el claim. Las
 reglas de Firestore, no solo la interfaz, limitan la lectura y actualizacion de
 la bandeja a cuentas con ese claim.
+
+Antes de abrir el registro a mas personas, configura las plantillas de correo
+de Firebase Authentication para verificacion y recuperacion de contrasena.
+Prepara tambien un proyecto Firebase separado para staging, alertas de
+presupuesto, backups programados y una prueba de restauracion. Las alertas de
+presupuesto notifican; no son un limite automatico de gasto.
 
 Los chats existentes conservan sus mensajes anteriores en el documento de la
 propuesta; los mensajes nuevos se guardan en

@@ -6,8 +6,49 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function emailVerified() {
+      return signedIn() && request.auth.token.get('email_verified', false) == true;
+    }
+
     function isAdmin() {
       return signedIn() && request.auth.token.get('admin', false) == true;
+    }
+
+    function termsVersion() {
+      return '2026-12-06';
+    }
+
+    function validAdultBirthDate(value) {
+      let cutoffYear = request.time.year() - 18;
+      let cutoffMonth = request.time.month();
+      let cutoffDay =
+        cutoffMonth == 2 && request.time.day() == 29
+          ? 28
+          : request.time.day();
+      return value is timestamp
+        && (value.year() < cutoffYear
+          || (value.year() == cutoffYear
+            && (value.month() < cutoffMonth
+              || (value.month() == cutoffMonth
+                && value.day() <= cutoffDay))));
+    }
+
+    function validTermsAcceptance(data) {
+      return data.get('acceptedTermsVersion', '') == termsVersion()
+        && data.get('acceptedTermsAt', null) is timestamp
+        && data.acceptedTermsAt == request.time;
+    }
+
+    function hasCurrentAccountConsent(uid) {
+      let userPath = /databases/$(database)/documents/users/$(uid);
+      return exists(userPath)
+        && get(userPath).data.get('acceptedTermsVersion', '') == termsVersion()
+        && get(userPath).data.get('acceptedTermsAt', null) is timestamp
+        && validAdultBirthDate(get(userPath).data.get('birthDate', null));
+    }
+
+    function canUseApp() {
+      return emailVerified() && hasCurrentAccountConsent(request.auth.uid);
     }
 
     function isParticipant(data) {
@@ -57,8 +98,8 @@ service cloud.firestore {
           'userId',
           'userName',
           'city',
-          'lat',
-          'lon',
+          'latBucket',
+          'lonBucket',
           'distanceKm',
           'title',
           'pieces',
@@ -72,8 +113,6 @@ service cloud.firestore {
           'userId',
           'userName',
           'city',
-          'lat',
-          'lon',
           'title',
           'pieces',
           'status',
@@ -88,12 +127,14 @@ service cloud.firestore {
         && data.userName.size() <= 100
         && data.city is string
         && data.city.size() <= 100
-        && data.lat is number
-        && data.lat >= -90
-        && data.lat <= 90
-        && data.lon is number
-        && data.lon >= -180
-        && data.lon <= 180
+        && ((!data.keys().hasAny(['latBucket', 'lonBucket']))
+          || (data.keys().hasAll(['latBucket', 'lonBucket'])
+            && data.latBucket is int
+            && data.latBucket >= -9000
+            && data.latBucket <= 9000
+            && data.lonBucket is int
+            && data.lonBucket >= -18000
+            && data.lonBucket <= 18000))
         && (!data.keys().hasAny(['distanceKm'])
           || (data.distanceKm is number
             && data.distanceKm >= 0
@@ -416,21 +457,30 @@ service cloud.firestore {
         'avatar',
         'bio',
         'acceptedTermsAt',
+        'acceptedTermsVersion',
         'createdAt',
         'favorites',
         'blockedUserIds'
       ])
-        && data.keys().hasAll(['name', 'email', 'city', 'createdAt'])
+        && data.keys().hasAll([
+          'name',
+          'birthDate',
+          'email',
+          'city',
+          'acceptedTermsAt',
+          'acceptedTermsVersion',
+          'createdAt'
+        ])
         && data.name is string
         && data.name.size() > 0
         && data.name.size() <= 100
         && data.email is string
+        && data.email == request.auth.token.email
         && data.email.size() <= 320
         && data.city is string
         && data.city.size() <= 100
         && data.createdAt is timestamp
-        && (!data.keys().hasAny(['birthDate'])
-          || (data.birthDate is string && data.birthDate.size() <= 20))
+        && validAdultBirthDate(data.birthDate)
         && (!data.keys().hasAny(['cp'])
           || (data.cp is string && data.cp.size() <= 20))
         && (!data.keys().hasAny(['lat'])
@@ -448,9 +498,7 @@ service cloud.firestore {
           || (data.avatar is string && data.avatar.size() <= 2048))
         && (!data.keys().hasAny(['bio'])
           || (data.bio is string && data.bio.size() <= 500))
-        && (!data.keys().hasAny(['acceptedTermsAt'])
-          || (data.acceptedTermsAt is string
-            && data.acceptedTermsAt.size() <= 40))
+        && validTermsAcceptance(data)
         && (!data.keys().hasAny(['favorites'])
           || (data.favorites is list && data.favorites.size() <= 5000))
         && (!data.keys().hasAny(['blockedUserIds'])
@@ -464,7 +512,6 @@ service cloud.firestore {
       return changedKeys.hasOnly([
         'name',
         'birthDate',
-        'email',
         'city',
         'cp',
         'lat',
@@ -474,15 +521,16 @@ service cloud.firestore {
         'avatar',
         'bio',
         'acceptedTermsAt',
+        'acceptedTermsVersion',
         'favorites',
         'blockedUserIds'
       ])
         && (!changedKeys.hasAny(['name'])
           || (data.name is string && data.name.size() > 0 && data.name.size() <= 100))
         && (!changedKeys.hasAny(['birthDate'])
-          || (data.birthDate is string && data.birthDate.size() <= 20))
-        && (!changedKeys.hasAny(['email'])
-          || (data.email is string && data.email.size() <= 320))
+          || ((resource.data.get('birthDate', null) == null
+                || resource.data.birthDate is string)
+            && validAdultBirthDate(data.birthDate)))
         && (!changedKeys.hasAny(['city'])
           || (data.city is string && data.city.size() <= 100))
         && (!changedKeys.hasAny(['cp'])
@@ -502,9 +550,9 @@ service cloud.firestore {
           || (data.avatar is string && data.avatar.size() <= 2048))
         && (!changedKeys.hasAny(['bio'])
           || (data.bio is string && data.bio.size() <= 500))
-        && (!changedKeys.hasAny(['acceptedTermsAt'])
-          || (data.acceptedTermsAt is string
-            && data.acceptedTermsAt.size() <= 40))
+        && (!changedKeys.hasAny(['acceptedTermsAt', 'acceptedTermsVersion'])
+          || (changedKeys.hasAll(['acceptedTermsAt', 'acceptedTermsVersion'])
+            && validTermsAcceptance(data)))
         && (!changedKeys.hasAny(['favorites'])
           || (data.favorites is list && data.favorites.size() <= 5000))
         && (!changedKeys.hasAny(['blockedUserIds'])
@@ -525,6 +573,7 @@ service cloud.firestore {
     match /publicProfiles/{uid} {
       allow read: if true;
       allow create: if signedIn()
+        && canUseApp()
         && request.auth.uid == uid
         && validPublicProfile()
         && (!request.resource.data.keys().hasAny(['rating'])
@@ -533,6 +582,7 @@ service cloud.firestore {
           || request.resource.data.tradesCount == 0)
         && !request.resource.data.keys().hasAny(['badges']);
       allow update: if signedIn()
+        && canUseApp()
         && request.auth.uid == uid
         && validPublicProfile()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
@@ -549,33 +599,33 @@ service cloud.firestore {
 
     match /puzzles/{puzzleId} {
       allow read: if true;
-      allow create: if signedIn()
+      allow create: if canUseApp()
         && validPublicPuzzle(request.resource.data, request.auth.uid);
-      allow update, delete: if signedIn()
+      allow update: if canUseApp()
         && resource.data.userId == request.auth.uid
-        && (request.resource == null
-          || validPublicPuzzle(request.resource.data, resource.data.userId));
+        && validPublicPuzzle(request.resource.data, resource.data.userId);
+      allow delete: if signedIn() && resource.data.userId == request.auth.uid;
     }
 
     match /completedPuzzles/{completedId} {
       allow read: if signedIn();
-      allow create: if signedIn()
+      allow create: if canUseApp()
         && validCompletedPuzzle(
           request.resource.data,
           request.auth.uid
         );
-      allow update, delete: if signedIn()
+      allow update: if canUseApp()
         && resource.data.userId == request.auth.uid
-        && (request.resource == null
-          || validCompletedPuzzle(
-            request.resource.data,
-            resource.data.userId
-          ));
+        && validCompletedPuzzle(
+          request.resource.data,
+          resource.data.userId
+        );
+      allow delete: if signedIn() && resource.data.userId == request.auth.uid;
     }
 
     match /trades/{tradeId} {
       allow read: if isParticipant(resource.data);
-      allow create: if signedIn()
+      allow create: if canUseApp()
         && request.resource.data.senderId == request.auth.uid
         && request.resource.data.receiverId is string
         && request.resource.data.receiverId != request.auth.uid
@@ -599,10 +649,9 @@ service cloud.firestore {
           'expiresAt',
           'serverCreatedAt'
         ]);
-      allow update, delete: if signedIn()
+      allow update: if canUseApp()
         && isParticipant(resource.data)
-        && (request.resource == null
-          || (request.resource.data.senderId == resource.data.senderId
+        && request.resource.data.senderId == resource.data.senderId
             && request.resource.data.receiverId == resource.data.receiverId
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
               'status',
@@ -613,12 +662,13 @@ service cloud.firestore {
               'blockedByUser',
               'completedAt'
             ])
-            && validTradeLifecycleUpdate(tradeId)));
+            && validTradeLifecycleUpdate(tradeId);
+      allow delete: if signedIn() && isParticipant(resource.data);
     }
 
     match /proposals/{proposalId} {
       allow read: if isParticipant(resource.data);
-      allow create: if signedIn()
+      allow create: if canUseApp()
         && isParticipant(request.resource.data)
         && request.auth.uid == request.resource.data.receiverId
         && request.resource.data.senderId != request.resource.data.receiverId
@@ -651,10 +701,9 @@ service cloud.firestore {
           'messages',
           'confirmations'
         ]);
-      allow update, delete: if signedIn()
+      allow update: if canUseApp()
         && isParticipant(resource.data)
-        && (request.resource == null
-          || (request.resource.data.senderId == resource.data.senderId
+        && request.resource.data.senderId == resource.data.senderId
             && request.resource.data.receiverId == resource.data.receiverId
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
               'read',
@@ -683,14 +732,15 @@ service cloud.firestore {
                   : resource.data.receiverName)))
             && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['confirmations'])
               || validConfirmationsUpdate())
-            && validProposalCompletionUpdate()));
+            && validProposalCompletionUpdate();
+      allow delete: if signedIn() && isParticipant(resource.data);
     }
 
     match /proposals/{proposalId}/messages/{messageId} {
       allow read: if isParticipant(
         get(/databases/$(database)/documents/proposals/$(proposalId)).data
       );
-      allow create: if signedIn()
+      allow create: if canUseApp()
         && isParticipant(
           get(/databases/$(database)/documents/proposals/$(proposalId)).data
         )
@@ -710,8 +760,46 @@ service cloud.firestore {
     }
 
     match /reports/{reportId} {
-      allow create: if signedIn()
+      allow create: if canUseApp()
         && request.resource.data.reporterId == request.auth.uid
+        && request.resource.data.reporterName is string
+        && request.resource.data.reporterName.size() > 0
+        && request.resource.data.reporterName.size() <= 100
+        && request.resource.data.targetUserId is string
+        && request.resource.data.targetUserId != request.auth.uid
+        && request.resource.data.targetUserName is string
+        && request.resource.data.targetUserName.size() <= 100
+        && request.resource.data.reason in [
+          'no_show_or_scam',
+          'harassment_or_spam',
+          'puzzle_mismatch',
+          'other'
+        ]
+        && request.resource.data.reasonLabel is string
+        && request.resource.data.reasonLabel.size() <= 120
+        && request.resource.data.note is string
+        && request.resource.data.note.size() <= 2000
+        && request.resource.data.createdAt is int
+        && request.resource.data.serverCreatedAt == request.time
+        && request.resource.data.status == 'new'
+        && (!request.resource.data.keys().hasAny(['proposalId'])
+          || request.resource.data.proposalId == null
+          || request.resource.data.proposalId is string)
+        && (!request.resource.data.keys().hasAny(['tradeId'])
+          || request.resource.data.tradeId == null
+          || request.resource.data.tradeId is string)
+        && request.resource.data.keys().hasAll([
+          'reporterId',
+          'reporterName',
+          'targetUserId',
+          'targetUserName',
+          'reason',
+          'reasonLabel',
+          'note',
+          'createdAt',
+          'serverCreatedAt',
+          'status'
+        ])
         && request.resource.data.keys().hasOnly([
           'reporterId',
           'reporterName',
@@ -726,12 +814,20 @@ service cloud.firestore {
           'serverCreatedAt',
           'status'
         ]);
-      allow read, delete: if signedIn()
-        && resource.data.reporterId == request.auth.uid;
+      allow read: if isAdmin()
+        || (signedIn()
+          && resource.data.reporterId == request.auth.uid);
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['status'])
+        && request.resource.data.status in ['new', 'in_progress', 'resolved'];
+      allow delete: if isAdmin()
+        || (signedIn()
+          && resource.data.reporterId == request.auth.uid);
     }
 
     match /feedback/{feedbackId} {
-      allow create: if signedIn()
+      allow create: if canUseApp()
         && request.resource.data.keys().hasOnly([
           'userId',
           'type',

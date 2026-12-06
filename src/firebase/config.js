@@ -1,4 +1,5 @@
 import { initializeApp } from 'firebase/app';
+import { initializeAppCheck, ReCaptchaV3Provider } from 'firebase/app-check';
 import { connectAuthEmulator, getAuth } from 'firebase/auth';
 import { connectFirestoreEmulator, getFirestore } from 'firebase/firestore';
 
@@ -16,8 +17,27 @@ const app = initializeApp(firebaseConfig);
 const useFirebaseEmulators =
   import.meta.env.DEV && import.meta.env.VITE_USE_FIREBASE_EMULATORS === 'true';
 
+let appCheckInstance = null;
+const appCheckSiteKey = import.meta.env.VITE_FIREBASE_APPCHECK_SITE_KEY;
+
+if (!useFirebaseEmulators && appCheckSiteKey) {
+  try {
+    appCheckInstance = initializeAppCheck(app, {
+      provider: new ReCaptchaV3Provider(appCheckSiteKey),
+      isTokenAutoRefreshEnabled: true,
+    });
+  } catch (error) {
+    console.error('Error inicializando Firebase App Check:', error);
+  }
+} else if (import.meta.env.PROD && !useFirebaseEmulators) {
+  console.error(
+    'Firebase App Check no está inicializado: falta VITE_FIREBASE_APPCHECK_SITE_KEY.'
+  );
+}
+
 export const auth = getAuth(app);
 export const db = getFirestore(app);
+export const appCheck = appCheckInstance;
 
 if (useFirebaseEmulators) {
   connectAuthEmulator(auth, 'http://127.0.0.1:9099', {
@@ -46,28 +66,23 @@ export function getStorageInstance() {
   return storagePromise;
 }
 
-async function initializeAnalytics() {
-  try {
-    const { getAnalytics, isSupported } = await import('firebase/analytics');
-    return (await isSupported()) ? getAnalytics(app) : null;
-  } catch (error) {
-    console.error('Error inicializando Firebase Analytics:', error);
-    return null;
-  }
-}
+let analyticsInstance = null;
 
-export const analyticsPromise =
-  typeof window !== 'undefined' && !useFirebaseEmulators
-    ? new Promise((resolve) => {
-        const loadAnalytics = () => {
-          initializeAnalytics().then(resolve);
-        };
-        if (typeof window.requestIdleCallback === 'function') {
-          window.requestIdleCallback(loadAnalytics, { timeout: 3000 });
-        } else {
-          window.setTimeout(loadAnalytics, 1000);
-        }
-      })
-    : Promise.resolve(null);
+export async function setAnalyticsConsent(granted) {
+  if (useFirebaseEmulators || typeof window === 'undefined') return;
+
+  if (!granted) {
+    if (!analyticsInstance) return;
+    const { setAnalyticsCollectionEnabled } = await import('firebase/analytics');
+    setAnalyticsCollectionEnabled(analyticsInstance, false);
+    return;
+  }
+
+  const { getAnalytics, isSupported, setAnalyticsCollectionEnabled } =
+    await import('firebase/analytics');
+  if (!(await isSupported())) return;
+  analyticsInstance = getAnalytics(app);
+  setAnalyticsCollectionEnabled(analyticsInstance, true);
+}
 
 export default app;

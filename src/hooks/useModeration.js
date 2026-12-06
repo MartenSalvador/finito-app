@@ -311,7 +311,7 @@ export function useModeration({
         reasonLabel: reportPayload.reasonLabel || 'Otro motivo',
         note: (reportPayload.note || '').trim(),
         createdAt,
-        status: 'submitted',
+        status: 'new',
       };
 
       const tempId = `rep_${createdAt}_${Math.random().toString(36).slice(2, 7)}`;

@@ -36,17 +36,37 @@ async function migrateCollection(collectionName, coordinateFields = false) {
       const data = document.data();
       const updates = {};
 
-      for (const field of ['cp', ...(coordinateFields ? [] : ['lat', 'lon'])]) {
+      for (const field of [
+        'cp',
+        ...(coordinateFields ? [] : ['lat', 'lon', 'latBucket', 'lonBucket']),
+      ]) {
         if (Object.prototype.hasOwnProperty.call(data, field)) {
           updates[field] = FieldValue.delete();
         }
       }
 
       if (coordinateFields) {
+        const hasValidPair =
+          typeof data.lat === 'number' &&
+          Number.isFinite(data.lat) &&
+          data.lat >= -90 &&
+          data.lat <= 90 &&
+          typeof data.lon === 'number' &&
+          Number.isFinite(data.lon) &&
+          data.lon >= -180 &&
+          data.lon <= 180;
+
+        if (hasValidPair) {
+          updates.latBucket = Math.round(Number(data.lat.toFixed(2)) * 100);
+          updates.lonBucket = Math.round(Number(data.lon.toFixed(2)) * 100);
+        } else {
+          updates.latBucket = FieldValue.delete();
+          updates.lonBucket = FieldValue.delete();
+        }
+
         for (const field of ['lat', 'lon']) {
-          if (typeof data[field] === 'number') {
-            const rounded = Number(data[field].toFixed(2));
-            if (rounded !== data[field]) updates[field] = rounded;
+          if (Object.prototype.hasOwnProperty.call(data, field)) {
+            updates[field] = FieldValue.delete();
           }
         }
       }

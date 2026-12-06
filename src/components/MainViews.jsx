@@ -8,6 +8,7 @@ const ProfileView = lazy(() => import('./profile/ProfileView'));
 const UserProfileView = lazy(() => import('../views/UserProfileView'));
 const TradeRequestsView = lazy(() => import('../views/TradeRequestsView'));
 const FeedbackInboxView = lazy(() => import('../views/FeedbackInboxView'));
+const ReportsInboxView = lazy(() => import('../views/ReportsInboxView'));
 
 export default function MainViews({
   activeTab,
@@ -240,6 +241,7 @@ export default function MainViews({
           />
         )}
         {activeTab === 'feedback' && isAdmin && <FeedbackInboxView t={t} />}
+        {activeTab === 'reports' && isAdmin && <ReportsInboxView t={t} />}
       </div>
       </Suspense>
     </main>

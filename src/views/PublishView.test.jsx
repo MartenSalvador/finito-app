@@ -104,7 +104,11 @@ describe('PublishView image uploads', () => {
       'https://storage.example/second.jpg',
     ]);
     expect(addDocMock.mock.calls[0][1]).not.toHaveProperty('cp');
-    expect(addDocMock.mock.calls[0][1].lat).toBe(53.05);
-    expect(addDocMock.mock.calls[0][1].lon).toBe(8.63);
+    expect(addDocMock.mock.calls[0][1]).not.toHaveProperty('lat');
+    expect(addDocMock.mock.calls[0][1]).not.toHaveProperty('lon');
+    expect(addDocMock.mock.calls[0][1].latBucket).toBe(5305);
+    expect(addDocMock.mock.calls[0][1].lonBucket).toBe(863);
+    expect(addPuzzle.mock.calls[0][0].lat).toBe(53.05);
+    expect(addPuzzle.mock.calls[0][0].lon).toBe(8.63);
   });
 });

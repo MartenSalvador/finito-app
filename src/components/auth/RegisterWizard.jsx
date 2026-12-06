@@ -1,6 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
-import { createUserWithEmailAndPassword, updateProfile } from 'firebase/auth';
-import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
+import {
+  createUserWithEmailAndPassword,
+  sendEmailVerification,
+  updateProfile,
+} from 'firebase/auth';
+import {
+  Timestamp,
+  doc,
+  serverTimestamp,
+  setDoc,
+} from 'firebase/firestore';
 import {
   AlertCircle,
   ArrowLeft,
@@ -13,21 +22,27 @@ import {
 } from 'lucide-react';
 import { auth, db } from '../../firebase/config';
 import CityAutocompleteInput from '../CityAutocompleteInput';
-import { toPublicProfile } from '../../utils/profileHelpers';
+import { CURRENT_TERMS_VERSION } from '../../utils/legalVersion';
 
 const TOTAL_STEPS = 5;
 
 function calculateAge(birthDateString) {
-  if (!birthDateString) return null;
+  if (typeof birthDateString !== 'string') return null;
   const parts = birthDateString.split('-').map(Number);
-  if (parts.length !== 3 || parts.some(Number.isNaN)) return null;
+  if (
+    parts.length !== 3 ||
+    parts.some(Number.isNaN) ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(birthDateString)
+  ) return null;
 
   const [year, month, day] = parts;
+  const parsed = new Date(Date.UTC(year, month - 1, day));
+  if (parsed.toISOString().slice(0, 10) !== birthDateString) return null;
   const today = new Date();
-  let age = today.getFullYear() - year;
-  const monthDiff = today.getMonth() + 1 - month;
+  let age = today.getUTCFullYear() - year;
+  const monthDiff = today.getUTCMonth() + 1 - month;
 
-  if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < day)) {
+  if (monthDiff < 0 || (monthDiff === 0 && today.getUTCDate() < day)) {
     age -= 1;
   }
 
@@ -131,9 +146,11 @@ export default function RegisterWizard({
         t?.privacyPoint1 ||
           'Usamos tu correo electrónico para gestionar tu cuenta y tu fecha de nacimiento para verificar la edad mínima requerida (+18).',
         t?.privacyPoint2 ||
-          'Tu ciudad y coordenadas aproximadas se utilizan para mostrar rompecabezas cercanos y calcular distancias de referencia sin exponer tu domicilio exacto.',
+          'Tu ciudad y una ubicación aproximada, guardada como una celda de coordenadas redondeadas, se usan para mostrar rompecabezas cercanos; no publicamos coordenadas precisas.',
         t?.privacyPoint3 ||
           'No subas ni compartas datos personales de valor (documentos, claves, datos bancarios o direcciones exactas). Podés eliminar tu cuenta y tus datos cuando quieras desde tu perfil.',
+        t?.privacyPoint4,
+        t?.privacyPoint5,
       ].filter(Boolean),
     },
   };
@@ -274,6 +291,7 @@ export default function RegisterWizard({
     const cleanCityName =
       (cityInput.split(',')[0] || '').trim() || (t?.defaultCityName || 'Delmenhorst');
     const acceptedTermsAt = new Date().toISOString();
+    const birthDate = new Date(`${birthDateInput}T00:00:00.000Z`);
 
     try {
       const credential = await createUserWithEmailAndPassword(
@@ -287,7 +305,7 @@ export default function RegisterWizard({
 
       const userDocPayload = {
         name: cleanName,
-        birthDate: birthDateInput,
+        birthDate: Timestamp.fromDate(birthDate),
         email: normalizedEmail,
         city: cleanCityName,
         cp: '',
@@ -296,20 +314,20 @@ export default function RegisterWizard({
         rating: null,
         tradesCount: 0,
         avatar: '',
-        acceptedTermsAt,
+        acceptedTermsAt: serverTimestamp(),
+        acceptedTermsVersion: CURRENT_TERMS_VERSION,
         createdAt: serverTimestamp(),
       };
 
       await setDoc(doc(db, 'users', firebaseUser.uid), userDocPayload);
-      await setDoc(
-        doc(db, 'publicProfiles', firebaseUser.uid),
-        toPublicProfile(userDocPayload)
-      );
+      await sendEmailVerification(firebaseUser);
 
       const newUser = {
         id: firebaseUser.uid,
         ...userDocPayload,
+        acceptedTermsAt,
         createdAt: acceptedTermsAt,
+        emailVerified: firebaseUser.emailVerified,
       };
 
       onRegisterUser?.(newUser);
@@ -331,9 +349,18 @@ export default function RegisterWizard({
         setRegisterError(
           t?.passwordMinLengthError || 'La contraseña debe tener al menos 6 caracteres.'
         );
+      } else if (code === 'auth/too-many-requests') {
+        setRegisterError(
+          t?.tooManyRequestsError ||
+            'Demasiados intentos. Esperá unos minutos antes de volver a intentar.'
+        );
       } else {
         setRegisterError(
-          t?.genericRegisterError || 'No pudimos crear la cuenta. Intentá nuevamente.'
+          error?.code?.startsWith('auth/')
+            ? t?.verificationEmailError ||
+                'La cuenta se creó, pero no se pudo enviar el correo de verificación. Ingresá y pedí que lo reenviemos.'
+            : t?.genericRegisterError ||
+                'No pudimos completar el registro. Intentá nuevamente.'
         );
       }
     } finally {

@@ -6,6 +6,7 @@ service firebase.storage {
       allow read: if true;
       allow write: if request.auth != null
         && request.auth.uid == uid
+        && request.auth.token.get('email_verified', false) == true
         && request.resource.size <= 5 * 1024 * 1024
         && request.resource.contentType.matches('image/.*');
       allow delete: if request.auth != null && request.auth.uid == uid;
@@ -15,6 +16,7 @@ service firebase.storage {
       allow read: if true;
       allow write: if request.auth != null
         && request.auth.uid == uid
+        && request.auth.token.get('email_verified', false) == true
         && request.resource.size <= 5 * 1024 * 1024
         && request.resource.contentType.matches('image/.*');
       allow delete: if request.auth != null && request.auth.uid == uid;
@@ -24,6 +26,7 @@ service firebase.storage {
       allow read: if true;
       allow write: if request.auth != null
         && request.auth.uid == uid
+        && request.auth.token.get('email_verified', false) == true
         && request.resource.size <= 5 * 1024 * 1024
         && request.resource.contentType.matches('image/.*');
       allow delete: if request.auth != null && request.auth.uid == uid;

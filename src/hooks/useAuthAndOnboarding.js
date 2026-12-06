@@ -3,8 +3,17 @@ import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { deleteField, doc, getDoc, setDoc } from 'firebase/firestore';
 import { auth, db } from '../firebase/config';
 import { toPublicProfile } from '../utils/profileHelpers';
+import { CURRENT_TERMS_VERSION } from '../utils/legalVersion';
 
-const PROTECTED_TABS = new Set(['publish', 'favorites', 'messages', 'profile', 'trades']);
+const PROTECTED_TABS = new Set([
+  'publish',
+  'favorites',
+  'messages',
+  'profile',
+  'trades',
+  'feedback',
+  'reports',
+]);
 
 export function useAuthAndOnboarding({
   currentUser,
@@ -67,20 +76,29 @@ export function useAuthAndOnboarding({
       try {
         const userSnap = await getDoc(doc(db, 'users', firebaseUser.uid));
         if (userSnap.exists()) {
-          const profileData = { id: firebaseUser.uid, ...userSnap.data() };
-          try {
-            await setDoc(
-              doc(db, 'publicProfiles', firebaseUser.uid),
-              {
-                ...toPublicProfile(profileData),
-                cp: deleteField(),
-                lat: deleteField(),
-                lon: deleteField(),
-              },
-              { merge: true }
-            );
-          } catch (error) {
-            console.error('Error sincronizando el perfil público:', error);
+          const profileData = {
+            id: firebaseUser.uid,
+            ...userSnap.data(),
+            emailVerified: firebaseUser.emailVerified,
+          };
+          if (
+            firebaseUser.emailVerified &&
+            profileData.acceptedTermsVersion === CURRENT_TERMS_VERSION
+          ) {
+            try {
+              await setDoc(
+                doc(db, 'publicProfiles', firebaseUser.uid),
+                {
+                  ...toPublicProfile(profileData),
+                  cp: deleteField(),
+                  lat: deleteField(),
+                  lon: deleteField(),
+                },
+                { merge: true }
+              );
+            } catch (error) {
+              console.error('Error sincronizando el perfil público:', error);
+            }
           }
           setCurrentUser(profileData);
           setIsLoggedIn(true);
@@ -90,6 +108,7 @@ export function useAuthAndOnboarding({
             id: firebaseUser.uid,
             email: firebaseUser.email || '',
             name: firebaseUser.displayName || '',
+            emailVerified: firebaseUser.emailVerified,
           });
           setIsLoggedIn(true);
         }
